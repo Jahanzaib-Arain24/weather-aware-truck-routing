@@ -1,5 +1,6 @@
 """Manual management command to inspect live routes between two US cities."""
 
+import time
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
@@ -26,6 +27,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        started = time.perf_counter()
         origin_q = options["origin"]
         dest_q = options["destination"]
 
@@ -50,7 +52,7 @@ class Command(BaseCommand):
         except RoutingError as exc:
             raise CommandError(str(exc)) from exc
 
-        self.stdout.write(f"Provider:    {result['provider']}")
+        self.stdout.write(f"Provider:    {result['provider']} (routes_returned={result['routes_returned']})")
         for warning in result["warnings"]:
             self.stdout.write(self.style.WARNING(f"Warning:     {warning}"))
 
@@ -59,5 +61,13 @@ class Command(BaseCommand):
             hours, mins = divmod(total_min, 60)
             self.stdout.write(
                 f"  [{route['id']}] {route['summary']} — "
-                f"{route['distance_mi']:.1f} mi, {hours}h {mins:02d}m"
+                f"{route['distance_mi']:.1f} mi, {hours}h {mins:02d}m ({route['source']})"
             )
+
+        if result.get("via_diagnostics"):
+            self.stdout.write("Via candidates:")
+            for line in result["via_diagnostics"]:
+                self.stdout.write(f"  - {line}")
+
+        elapsed = time.perf_counter() - started
+        self.stdout.write(f"Total time:  {elapsed:.2f}s")

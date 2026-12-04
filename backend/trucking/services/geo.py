@@ -173,3 +173,117 @@ def simplify_polyline(
             low = mid
 
     return best
+
+
+def sample_polyline_points(
+    coordinates: list[list[float]],
+    cumulative_miles: list[float],
+    step_mi: float = 5.0,
+) -> list[tuple[float, float]]:
+    """Sample (lat, lng) points along a polyline roughly every step_mi miles."""
+    total_mi = float(cumulative_miles[-1])
+    if total_mi <= 0.0 or len(coordinates) < 2:
+        return [(float(coordinates[0][1]), float(coordinates[0][0]))]
+
+    dummy_secs = [0.0] * len(coordinates)
+    points: list[tuple[float, float]] = []
+    mile = 0.0
+    while mile < total_mi:
+        lat, lng, _ = interpolate_point_at_mile(coordinates, cumulative_miles, dummy_secs, mile)
+        points.append((lat, lng))
+        mile += step_mi
+
+    end_lng, end_lat = coordinates[-1]
+    points.append((float(end_lat), float(end_lng)))
+    return points
+
+
+def offset_via_points(
+    coordinates: list[list[float]],
+    cumulative_miles: list[float],
+    fractions: tuple[float, ...] = (0.30, 0.50, 0.70),
+    offset_ratio: float = 0.08,
+    min_offset_mi: float = 25.0,
+    max_offset_mi: float = 120.0,
+) -> list[dict[str, float]]:
+    """Generate perpendicular offset via-points on both sides of a route at given fractions."""
+    total_mi = float(cumulative_miles[-1])
+    if total_mi <= 0.0 or len(coordinates) < 2:
+        return []
+
+    offset_mi = min(max_offset_mi, max(min_offset_mi, total_mi * offset_ratio))
+    dummy_secs = [0.0] * len(coordinates)
+    delta_mi = min(5.0, total_mi * 0.02)
+    via_points: list[dict[str, float]] = []
+
+    for frac in fractions:
+        target_mi = total_mi * frac
+        lat, lng, _ = interpolate_point_at_mile(coordinates, cumulative_miles, dummy_secs, target_mi)
+        lat_a, lng_a, _ = interpolate_point_at_mile(
+            coordinates, cumulative_miles, dummy_secs, max(0.0, target_mi - delta_mi)
+        )
+        lat_b, lng_b, _ = interpolate_point_at_mile(
+            coordinates, cumulative_miles, dummy_secs, min(total_mi, target_mi + delta_mi)
+        )
+
+        cos_lat = max(0.2, math.cos(math.radians(lat)))
+        tx = (lng_b - lng_a) * 69.0 * cos_lat
+        ty = (lat_b - lat_a) * 69.0
+        t_len = math.hypot(tx, ty)
+        if t_len == 0.0:
+            continue
+
+        # Unit perpendicular normals (+90 and -90 degrees)
+        nx = -ty / t_len
+        ny = tx / t_len
+
+        dlat = (ny * offset_mi) / 69.0
+        dlng = (nx * offset_mi) / (69.0 * cos_lat)
+
+        via_points.append({"lat": round(lat + dlat, 5), "lng": round(lng + dlng, 5)})
+        via_points.append({"lat": round(lat - dlat, 5), "lng": round(lng - dlng, 5)})
+
+    return via_points
+
+
+def route_overlap_ratio(
+    candidate_coords: list[list[float]],
+    candidate_cum_miles: list[float],
+    existing_coords: list[list[float]],
+    existing_cum_miles: list[float],
+    sample_step_mi: float = 5.0,
+    threshold_mi: float = 3.0,
+) -> float:
+    """Return the fraction of candidate's sample points within threshold_mi of existing route.
+
+    Direction matters: this checks how much of `candidate` is covered by `existing`
+    (not vice versa). Both routes are sampled roughly every `sample_step_mi` miles.
+    """
+    cand_pts = sample_polyline_points(candidate_coords, candidate_cum_miles, sample_step_mi)
+    exist_pts = sample_polyline_points(existing_coords, existing_cum_miles, sample_step_mi)
+    if not cand_pts or not exist_pts:
+        return 0.0
+
+    covered = 0
+    for clat, clng in cand_pts:
+        if any(haversine_miles(clat, clng, elat, elng) <= threshold_mi for elat, elng in exist_pts):
+            covered += 1
+
+    return covered / len(cand_pts)
+
+
+def backtracking_fraction(
+    coordinates: list[list[float]],
+    cumulative_miles: list[float],
+    sample_step_mi: float = 5.0,
+) -> float:
+    """Return fraction of ~5-mile steps where haversine distance to destination increases."""
+    pts = sample_polyline_points(coordinates, cumulative_miles, sample_step_mi)
+    if len(pts) < 2:
+        return 0.0
+
+    dest_lat, dest_lng = pts[-1]
+    dists = [haversine_miles(lat, lng, dest_lat, dest_lng) for lat, lng in pts]
+    steps = len(dists) - 1
+    increasing = sum(1 for i in range(1, len(dists)) if dists[i] > dists[i - 1])
+    return increasing / steps

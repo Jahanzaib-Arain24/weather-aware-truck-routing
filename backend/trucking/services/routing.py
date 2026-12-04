@@ -1,6 +1,7 @@
 """Routing providers (Mapbox Directions v5 and OSRM fallback) with caching."""
 
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 import os
 from typing import Any
@@ -8,7 +9,12 @@ from typing import Any
 from django.core.cache import cache
 import requests
 
-from trucking.services.geo import haversine_miles
+from trucking.services.geo import (
+    backtracking_fraction,
+    haversine_miles,
+    offset_via_points,
+    route_overlap_ratio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,15 @@ class RoutingProvider(ABC):
         destination: dict[str, float],
     ) -> list[dict[str, Any]]:
         """Return up to 3 normalized routes ordered fastest-first."""
+
+    @abstractmethod
+    def get_route_via(
+        self,
+        origin: dict[str, float],
+        via: dict[str, float],
+        destination: dict[str, float],
+    ) -> dict[str, Any] | None:
+        """Fetch a single route passing through an intermediate via-point."""
 
 
 def _http_get_with_retry(
@@ -175,6 +190,7 @@ def _is_valid_normalized_route(route: dict[str, Any]) -> bool:
 def _normalize_routes(
     raw_routes: list[dict[str, Any]],
     provider_name: str,
+    source: str = "provider_alternative",
 ) -> list[dict[str, Any]]:
     """Sort raw routes fastest-first, normalize fields, and validate each route."""
     sorted_raw = sorted(raw_routes, key=lambda r: float(r.get("duration", 0.0)))[:3]
@@ -201,6 +217,7 @@ def _normalize_routes(
             "cumulative_miles": cum_miles,
             "cumulative_seconds": cum_seconds,
             "provider": provider_name,
+            "source": source,
         }
         if _is_valid_normalized_route(candidate):
             normalized.append(candidate)
@@ -241,10 +258,37 @@ class MapboxProvider(RoutingProvider):
         if data.get("code") not in (None, "Ok") or not data.get("routes"):
             raise RoutingError("No route found between origin and destination.", status_code=404)
 
-        routes = _normalize_routes(data["routes"], self.name)
+        routes = _normalize_routes(data["routes"], self.name, source="provider_alternative")
         if not routes:
             raise RoutingError("No valid routes returned by Mapbox.", status_code=502)
         return routes
+
+    def get_route_via(
+        self,
+        origin: dict[str, float],
+        via: dict[str, float],
+        destination: dict[str, float],
+    ) -> dict[str, Any] | None:
+        """Fetch a single Mapbox route through an intermediate via-point."""
+        coord_str = (
+            f"{origin['lng']},{origin['lat']};"
+            f"{via['lng']},{via['lat']};"
+            f"{destination['lng']},{destination['lat']}"
+        )
+        url = f"{MAPBOX_DIRECTIONS_URL}/{coord_str}"
+        params = {
+            "alternatives": "false",
+            "geometries": "geojson",
+            "overview": "full",
+            "annotations": "distance,duration",
+            "access_token": self._token,
+        }
+        resp = _http_get_with_retry(url, params, "Mapbox")
+        data = resp.json()
+        if data.get("code") not in (None, "Ok") or not data.get("routes"):
+            return None
+        routes = _normalize_routes(data["routes"][:1], self.name, source="generated_via")
+        return routes[0] if routes else None
 
 
 class OsrmProvider(RoutingProvider):
@@ -272,10 +316,36 @@ class OsrmProvider(RoutingProvider):
         if data.get("code") != "Ok" or not data.get("routes"):
             raise RoutingError("No route found between origin and destination.", status_code=404)
 
-        routes = _normalize_routes(data["routes"], self.name)
+        routes = _normalize_routes(data["routes"], self.name, source="provider_alternative")
         if not routes:
             raise RoutingError("No valid routes returned by OSRM.", status_code=502)
         return routes
+
+    def get_route_via(
+        self,
+        origin: dict[str, float],
+        via: dict[str, float],
+        destination: dict[str, float],
+    ) -> dict[str, Any] | None:
+        """Fetch a single OSRM route through an intermediate via-point."""
+        coord_str = (
+            f"{origin['lng']},{origin['lat']};"
+            f"{via['lng']},{via['lat']};"
+            f"{destination['lng']},{destination['lat']}"
+        )
+        url = f"{OSRM_DIRECTIONS_URL}/{coord_str}"
+        params = {
+            "alternatives": "false",
+            "geometries": "geojson",
+            "overview": "full",
+            "annotations": "distance,duration",
+        }
+        resp = _http_get_with_retry(url, params, "OSRM")
+        data = resp.json()
+        if data.get("code") != "Ok" or not data.get("routes"):
+            return None
+        routes = _normalize_routes(data["routes"][:1], self.name, source="generated_via")
+        return routes[0] if routes else None
 
 
 def _route_cache_key(
@@ -289,6 +359,106 @@ def _route_cache_key(
         f"{round(origin['lat'], 4)},{round(origin['lng'], 4)}:"
         f"{round(destination['lat'], 4)},{round(destination['lng'], 4)}"
     )
+
+
+def _max_overlap_with_routes(
+    candidate: dict[str, Any],
+    existing_routes: list[dict[str, Any]],
+) -> float:
+    """Return highest overlap ratio between candidate and any existing route."""
+    if not existing_routes:
+        return 0.0
+    return max(
+        route_overlap_ratio(
+            candidate["coordinates"],
+            candidate["cumulative_miles"],
+            ex["coordinates"],
+            ex["cumulative_miles"],
+        )
+        for ex in existing_routes
+    )
+
+
+def ensure_three_routes(
+    provider: RoutingProvider,
+    origin: dict[str, float],
+    destination: dict[str, float],
+    initial_routes: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Ensure up to 3 distinct routes by generating perpendicular via-point candidates if < 3."""
+    if len(initial_routes) >= 3 or not initial_routes:
+        return initial_routes[:3], []
+
+    accepted = list(initial_routes)
+    fastest = accepted[0]
+    fastest_dist = fastest["distance_mi"]
+    via_points = offset_via_points(fastest["coordinates"], fastest["cumulative_miles"])
+    diagnostics: list[str] = []
+
+    raw_candidates: list[tuple[dict[str, float], dict[str, Any]]] = []
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        future_map = {
+            executor.submit(provider.get_route_via, origin, via, destination): via
+            for via in via_points
+        }
+        for future in as_completed(future_map):
+            via = future_map[future]
+            label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+            try:
+                cand = future.result()
+            except RoutingError:
+                diagnostics.append(f"{label}: skipped (provider error)")
+                continue
+            except Exception:
+                diagnostics.append(f"{label}: skipped (unexpected error)")
+                continue
+            if cand is None:
+                diagnostics.append(f"{label}: skipped (no route)")
+                continue
+            raw_candidates.append((via, cand))
+
+    survivors: list[tuple[dict[str, float], dict[str, Any]]] = []
+    for via, cand in raw_candidates:
+        label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+        dist_ratio = cand["distance_mi"] / fastest_dist
+        if dist_ratio > 1.35:
+            diagnostics.append(f"{label}: rejected (distance {dist_ratio:.2f}x > 1.35x)")
+            continue
+        bt = backtracking_fraction(cand["coordinates"], cand["cumulative_miles"])
+        if bt > 0.10:
+            diagnostics.append(f"{label}: rejected (backtracking {bt * 100:.0f}% > 10%)")
+            continue
+        overlap = _max_overlap_with_routes(cand, accepted)
+        if overlap > 0.80:
+            diagnostics.append(f"{label}: rejected (overlap {overlap * 100:.0f}% > 80%)")
+            continue
+        survivors.append((via, cand))
+
+    # Greedy selection: pick shortest surviving candidate, then re-check remaining against it.
+    survivors.sort(key=lambda item: item[1]["distance_mi"])
+    for via, cand in survivors:
+        label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+        if len(accepted) >= 3:
+            diagnostics.append(f"{label}: skipped (3 routes already selected)")
+            continue
+        overlap = _max_overlap_with_routes(cand, accepted)
+        if overlap > 0.80:
+            diagnostics.append(
+                f"{label}: rejected (overlap {overlap * 100:.0f}% with selected route)"
+            )
+            continue
+        accepted.append(cand)
+        diagnostics.append(
+            f"{label}: accepted ({cand['distance_mi']:.1f} mi, overlap {overlap * 100:.0f}%)"
+        )
+
+    accepted.sort(key=lambda r: r["duration_min"])
+    for idx, route in enumerate(accepted, start=1):
+        route["id"] = f"route-{idx}"
+        if route["summary"].startswith("Route "):
+            route["summary"] = f"Route {idx}"
+
+    return accepted, diagnostics
 
 
 def get_routes_with_provider(
@@ -311,8 +481,26 @@ def get_routes_with_provider(
     cache_key = _route_cache_key(provider.name, origin, destination)
     cached = cache.get(cache_key)
     if cached is not None:
-        return {"routes": cached, "provider": provider.name, "warnings": warnings}
+        routes = cached["routes"]
+        diagnostics = cached["via_diagnostics"]
+    else:
+        initial_routes = provider.get_routes(origin, destination)
+        routes, diagnostics = ensure_three_routes(provider, origin, destination, initial_routes)
+        cache.set(
+            cache_key,
+            {"routes": routes, "via_diagnostics": diagnostics},
+            timeout=ROUTING_CACHE_TTL,
+        )
 
-    routes = provider.get_routes(origin, destination)
-    cache.set(cache_key, routes, timeout=ROUTING_CACHE_TTL)
-    return {"routes": routes, "provider": provider.name, "warnings": warnings}
+    if len(routes) < 3:
+        warnings.append(
+            f"Provider returned {len(routes)} routes (fewer than 3 distinct routes available)."
+        )
+
+    return {
+        "routes": routes,
+        "routes_returned": len(routes),
+        "provider": provider.name,
+        "warnings": warnings,
+        "via_diagnostics": diagnostics,
+    }

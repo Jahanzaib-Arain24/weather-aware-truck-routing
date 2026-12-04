@@ -6,8 +6,11 @@ import pytest
 
 from trucking.services.geo import (
     EARTH_RADIUS_MILES,
+    backtracking_fraction,
     haversine_miles,
     interpolate_point_at_mile,
+    offset_via_points,
+    route_overlap_ratio,
     simplify_polyline,
 )
 
@@ -79,3 +82,58 @@ def test_simplify_polyline_keeps_small_polylines_unchanged() -> None:
     coords = [[-90.0, 40.0], [-89.5, 40.5], [-89.0, 41.0]]
     simplified = simplify_polyline(coords, max_points=1500)
     assert simplified == coords
+
+
+def test_offset_via_points_east_west_produces_six_north_south_points() -> None:
+    """Straight east-west route produces 6 perpendicular North/South via-points at target offset."""
+    coords = [[-94.0, 40.0], [-86.0, 40.0]]
+    total_mi = haversine_miles(40.0, -94.0, 40.0, -86.0)
+    cum_miles = [0.0, total_mi]
+    expected_offset = min(120.0, max(25.0, total_mi * 0.08))
+
+    vias = offset_via_points(coords, cum_miles)
+    assert len(vias) == 6
+
+    north = [v for v in vias if v["lat"] > 40.0]
+    south = [v for v in vias if v["lat"] < 40.0]
+    assert len(north) == 3
+    assert len(south) == 3
+
+    for pt in vias:
+        dist_from_line = haversine_miles(40.0, pt["lng"], pt["lat"], pt["lng"])
+        assert dist_from_line == pytest.approx(expected_offset, rel=0.05)
+
+
+def test_route_overlap_ratio_is_directional() -> None:
+    """Overlap ratio measures how much of candidate lies within 3 mi of existing route."""
+    short_coords = [[-90.0, 40.0], [-89.0, 40.0]]
+    short_miles = [0.0, haversine_miles(40.0, -90.0, 40.0, -89.0)]
+
+    long_coords = [[-90.0, 40.0], [-87.0, 40.0]]
+    long_miles = [0.0, haversine_miles(40.0, -90.0, 40.0, -87.0)]
+
+    # Short route is 100% covered by long route, but long route is only ~1/3 covered by short.
+    assert route_overlap_ratio(short_coords, short_miles, long_coords, long_miles) == pytest.approx(1.0)
+    assert route_overlap_ratio(long_coords, long_miles, short_coords, short_miles) < 0.5
+
+    # Parallel route ~35 miles north has 0% overlap.
+    north_coords = [[-90.0, 40.5], [-87.0, 40.5]]
+    assert route_overlap_ratio(north_coords, long_miles, long_coords, long_miles) == 0.0
+
+
+def test_backtracking_fraction_detects_loop_moving_away_from_dest() -> None:
+    """Backtracking fraction exceeds 0.10 when route loops back toward origin."""
+    # Goes from -90 -> -88 (dest at -88), but detours backward to -91 in the middle
+    straight_coords = [[-90.0, 40.0], [-88.0, 40.0]]
+    straight_miles = [0.0, haversine_miles(40.0, -90.0, 40.0, -88.0)]
+    assert backtracking_fraction(straight_coords, straight_miles) == 0.0
+
+    loop_coords = [[-90.0, 40.0], [-89.0, 40.0], [-91.0, 40.0], [-88.0, 40.0]]
+    loop_miles = [0.0]
+    for i in range(1, len(loop_coords)):
+        d = haversine_miles(
+            loop_coords[i - 1][1], loop_coords[i - 1][0],
+            loop_coords[i][1], loop_coords[i][0],
+        )
+        loop_miles.append(loop_miles[-1] + d)
+    assert backtracking_fraction(loop_coords, loop_miles) > 0.10

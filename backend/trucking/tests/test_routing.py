@@ -146,7 +146,14 @@ def test_routing_cache_hit_avoids_second_http_call() -> None:
     responses.add(
         responses.GET,
         f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
-        json={"code": "Ok", "routes": [_mapbox_route(160_934.4, 5400.0, "I-80 W")]},
+        json={
+            "code": "Ok",
+            "routes": [
+                _mapbox_route(160_934.4, 5400.0, "I-80 W"),
+                _mapbox_route(170_000.0, 5600.0, "I-70 W"),
+                _mapbox_route(180_000.0, 5800.0, "I-90 W"),
+            ],
+        },
         status=200,
     )
 
@@ -262,3 +269,142 @@ def test_missing_mapbox_token_falls_back_to_osrm_with_warning() -> None:
     assert len(result["routes"]) == 2
     assert result["routes"][0]["provider"] == "osrm"
     assert any("best-effort" in w.lower() for w in result["warnings"])
+
+
+def _long_route(
+    coords: list[list[float]],
+    distance_mi: float,
+    duration_min: float,
+    summary: str = "I-80 W",
+) -> dict:
+    """Build a Mapbox route payload with explicit coordinates."""
+    dist_m = distance_mi * 1609.344
+    dur_s = duration_min * 60.0
+    return {
+        "distance": dist_m,
+        "duration": dur_s,
+        "geometry": {"type": "LineString", "coordinates": coords},
+        "legs": [{"summary": summary}],
+    }
+
+
+@responses.activate
+def test_provider_three_routes_makes_no_extra_via_calls() -> None:
+    """When provider already returns 3 routes, no via-point calls are made."""
+    responses.add(
+        responses.GET,
+        f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
+        json={
+            "code": "Ok",
+            "routes": [
+                _mapbox_route(1_609_344.0, 50400.0, "I-80 W"),
+                _mapbox_route(1_650_000.0, 52000.0, "I-70 W"),
+                _mapbox_route(1_700_000.0, 54000.0, "I-90 W"),
+            ],
+        },
+        status=200,
+    )
+
+    result = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
+    assert len(responses.calls) == 1
+    assert len(result["routes"]) == 3
+    assert result["routes_returned"] == 3
+    assert all(r["source"] == "provider_alternative" for r in result["routes"])
+
+
+@responses.activate
+def test_two_routes_generates_third_via_route_and_rejects_bad_candidates() -> None:
+    """When provider returns 2 routes, via-candidates are fetched in parallel, filtered, and 3rd added."""
+    base_coords = [[-87.6298, 41.8781], [-96.0, 41.5], [-104.9903, 39.7392]]
+    alt_coords = [[-87.6298, 41.8781], [-96.0, 39.0], [-104.9903, 39.7392]]
+    good_via_coords = [[-87.6298, 41.8781], [-96.0, 43.2], [-104.9903, 39.7392]]
+    too_long_coords = [[-87.6298, 41.8781], [-96.0, 44.5], [-104.9903, 39.7392]]
+    backtrack_coords = [[-87.6298, 41.8781], [-92.0, 41.0], [-86.0, 41.0], [-104.9903, 39.7392]]
+
+    responses.add(
+        responses.GET,
+        f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
+        json={
+            "code": "Ok",
+            "routes": [
+                _long_route(base_coords, 1000.0, 900.0, "I-80 W"),
+                _long_route(alt_coords, 1100.0, 1000.0, "I-70 W"),
+            ],
+        },
+        status=200,
+    )
+
+    # 6 parallel via calls:
+    # 1: overlaps >80% with base_coords -> reject
+    # 2: distance > 1.35x (1400 mi) -> reject
+    # 3: backtracking loop -> reject
+    # 4: snaps fail (422) -> silently skip
+    # 5: valid good_via_coords (1080 mi, 960 min) -> accept!
+    # 6: valid but slightly longer (1150 mi, 1020 min) -> available
+    via_payloads = [
+        (200, {"code": "Ok", "routes": [_long_route(base_coords, 1010.0, 910.0, "I-80 Bus")]}),
+        (200, {"code": "Ok", "routes": [_long_route(too_long_coords, 1400.0, 1200.0, "US-20")]}),
+        (200, {"code": "Ok", "routes": [_long_route(backtrack_coords, 1100.0, 980.0, "Loop")]}),
+        (422, {"code": "InvalidInput"}),
+        (200, {"code": "Ok", "routes": [_long_route(good_via_coords, 1080.0, 960.0, "I-90 W")]}),
+        (200, {"code": "Ok", "routes": [_long_route(good_via_coords, 1150.0, 1020.0, "I-94 W")]}),
+    ]
+    call_idx = {"i": 0}
+
+    def via_callback(request):
+        idx = min(call_idx["i"], len(via_payloads) - 1)
+        call_idx["i"] += 1
+        status, body = via_payloads[idx]
+        import json as _json
+        return (status, {}, _json.dumps(body))
+
+    import re as _re
+    responses.add_callback(
+        responses.GET,
+        _re.compile(r"^https://api\.mapbox\.com/directions/v5/mapbox/driving/[^;]+;[^;]+;[^?]+"),
+        callback=via_callback,
+        content_type="application/json",
+    )
+
+    result = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
+    assert result["routes_returned"] == 3
+    assert len(result["routes"]) == 3
+    assert [r["id"] for r in result["routes"]] == ["route-1", "route-2", "route-3"]
+    # Fastest (900 min) is route-1, 960 min via-route is route-2, 1000 min alt is route-3
+    assert result["routes"][0]["source"] == "provider_alternative"
+    assert result["routes"][1]["source"] == "generated_via"
+    assert result["routes"][1]["summary"] == "via I-90 W"
+    assert result["routes"][2]["source"] == "provider_alternative"
+
+
+@responses.activate
+def test_all_via_candidates_fail_returns_two_routes_with_warning() -> None:
+    """If all 6 via candidates fail or are rejected, return 2 routes with a warning."""
+    base_coords = [[-87.6298, 41.8781], [-96.0, 41.5], [-104.9903, 39.7392]]
+    alt_coords = [[-87.6298, 41.8781], [-96.0, 39.0], [-104.9903, 39.7392]]
+
+    responses.add(
+        responses.GET,
+        f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
+        json={
+            "code": "Ok",
+            "routes": [
+                _long_route(base_coords, 1000.0, 900.0, "I-80 W"),
+                _long_route(alt_coords, 1100.0, 1000.0, "I-70 W"),
+            ],
+        },
+        status=200,
+    )
+
+    import re as _re
+    responses.add(
+        responses.GET,
+        _re.compile(r"^https://api\.mapbox\.com/directions/v5/mapbox/driving/[^;]+;[^;]+;[^?]+"),
+        json={"code": "NoRoute", "routes": []},
+        status=200,
+    )
+
+    result = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
+    assert result["routes_returned"] == 2
+    assert len(result["routes"]) == 2
+    assert any("2 route" in w.lower() or "fewer than 3" in w.lower() for w in result["warnings"])
