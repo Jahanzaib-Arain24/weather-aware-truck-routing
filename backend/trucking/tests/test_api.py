@@ -230,3 +230,87 @@ def test_dynamic_forecast_days_covers_tomorrow_evening_long_trip() -> None:
 
     assert captured_days == [3]
     assert res["routes"][0]["checkpoints"][-1]["forecast_extrapolated"] is False
+
+
+def test_heatmap_endpoint_success_shape(client: Client) -> None:
+    """POST /api/heatmap/ returns stateless 49-hour grid with timings and point_count."""
+    now_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    times = [(now_utc + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(49)]
+    fake_hourly = {
+        "time": times,
+        "wind_speed_10m": [15.0] * 49,
+        "wind_gusts_10m": [20.0] * 49,
+        "rain": [0.0] * 49,
+        "showers": [0.0] * 49,
+        "snowfall": [0.0] * 49,
+    }
+
+    def fake_fetch_series(coords, forecast_days=7, required_until_by_coord=None):
+        return {(round(lat, 3), round(lng, 3)): fake_hourly for lat, lng in coords}
+
+    payload = {
+        "routes": [
+            {"id": "route-1", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]},
+            {"id": "route-2", "coordinates": [[-90.0, 40.0], [-89.5, 40.2], [-89.0, 40.0]]},
+        ],
+        "load_lb": 42000,
+    }
+    with patch("trucking.services.weather.fetch_hourly_series", side_effect=fake_fetch_series) as m_fetch:
+        resp = client.post("/api/heatmap/", data=payload, content_type="application/json")
+
+    assert resp.status_code == 200
+    assert m_fetch.call_count == 1
+    body = resp.json()
+    assert body["hours"] == 49
+    assert body["start_time"] == now_utc.isoformat()
+    assert body["unavailable_points"] == 0
+    assert body["meta"]["point_count"] == len(body["points"])
+    assert len(body["points"]) > 0
+    first_pt = body["points"][0]
+    assert set(first_pt.keys()) == {"lat", "lng", "intensity", "level"}
+    assert len(first_pt["intensity"]) == 49
+    assert len(first_pt["level"]) == 49
+    assert set(body["meta"]["timings_ms"].keys()) == {"corridor", "weather", "classify", "total"}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"routes": [], "load_lb": 42000},
+        {
+            "routes": [
+                {"id": "r1", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]},
+                {"id": "r2", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]},
+                {"id": "r3", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]},
+                {"id": "r4", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]},
+            ],
+            "load_lb": 42000,
+        },
+        {"routes": [{"id": "r1", "coordinates": [[-90.0, 40.0]]}], "load_lb": 42000},
+        {
+            "routes": [{"id": "r1", "coordinates": [[-90.0, 40.0]] * 2001}],
+            "load_lb": 42000,
+        },
+        {"routes": [{"id": "r1", "coordinates": [[-90.0, 95.0], [-89.0, 40.0]]}], "load_lb": 42000},
+        {"routes": [{"id": "r1", "coordinates": [[-190.0, 40.0], [-89.0, 40.0]]}], "load_lb": 42000},
+        {"routes": [{"id": "r1", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]}], "load_lb": -1},
+        {"routes": [{"id": "r1", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]}], "load_lb": 80001},
+        {"routes": [{"id": "", "coordinates": [[-90.0, 40.0], [-89.0, 40.0]]}], "load_lb": 42000},
+    ],
+)
+def test_heatmap_endpoint_validation_400_cases(client: Client, payload: dict) -> None:
+    """POST /api/heatmap/ rejects invalid route counts, coordinate bounds, and load_lb with 400."""
+    resp = client.post("/api/heatmap/", data=payload, content_type="application/json")
+    assert resp.status_code == 400
+    body = resp.json()
+    assert body["error"] == "validation_error"
+    assert "detail" in body
+
+
+def test_heatmap_endpoint_rejects_oversized_body_over_300kb(client: Client) -> None:
+    """POST /api/heatmap/ rejects request bodies larger than 300 KB with 413/400."""
+    huge_payload = '{"routes":[{"id":"r1","coordinates":[[-90.0,40.0],[-89.0,40.0]]}],"load_lb":42000,"pad":"' + ("x" * (301 * 1024)) + '"}'
+    resp = client.post("/api/heatmap/", data=huge_payload, content_type="application/json")
+    assert resp.status_code in (400, 413)
+    body = resp.json()
+    assert "error" in body and "detail" in body

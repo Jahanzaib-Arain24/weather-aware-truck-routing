@@ -1,6 +1,7 @@
 """API serializers and request validation for the trucking app."""
 
 from datetime import datetime, timedelta, timezone
+import math
 from typing import Any
 
 from rest_framework import serializers
@@ -51,3 +52,41 @@ class AnalyzeRequestSerializer(serializers.Serializer):
         if dist <= 0.5:
             raise serializers.ValidationError("Origin and destination must be different locations.")
         return attrs
+
+
+class HeatmapRouteSerializer(serializers.Serializer):
+    """Serializer for one route geometry in POST /api/heatmap/."""
+
+    id = serializers.CharField(min_length=1, max_length=100, trim_whitespace=True)
+    coordinates = serializers.ListField(min_length=2, max_length=2000)
+
+    def validate_coordinates(self, value: list[Any]) -> list[list[float]]:
+        """Ensure each coordinate is a finite [lng, lat] pair within valid ranges."""
+        cleaned: list[list[float]] = []
+        for idx, pt in enumerate(value):
+            if not isinstance(pt, (list, tuple)) or len(pt) != 2:
+                raise serializers.ValidationError(f"Coordinate at index {idx} must be [lng, lat].")
+            try:
+                lng = float(pt[0])
+                lat = float(pt[1])
+            except (TypeError, ValueError) as exc:
+                raise serializers.ValidationError(f"Coordinate at index {idx} must be numeric.") from exc
+            if not (math.isfinite(lng) and math.isfinite(lat)):
+                raise serializers.ValidationError(f"Coordinate at index {idx} must be finite.")
+            if not (-180.0 <= lng <= 180.0) or not (-90.0 <= lat <= 90.0):
+                raise serializers.ValidationError(
+                    f"Coordinate at index {idx} out of bounds (lng in [-180, 180], lat in [-90, 90])."
+                )
+            cleaned.append([lng, lat])
+        return cleaned
+
+
+class HeatmapRequestSerializer(serializers.Serializer):
+    """Serializer validating stateless POST /api/heatmap/ payloads."""
+
+    routes = serializers.ListField(
+        child=HeatmapRouteSerializer(),
+        min_length=1,
+        max_length=3,
+    )
+    load_lb = serializers.FloatField(min_value=0.0, max_value=80_000.0)
