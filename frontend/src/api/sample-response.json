@@ -1,0 +1,262 @@
+{
+  "provider": "mapbox",
+  "routes_returned": 3,
+  "recommended_route_id": "route-1",
+  "explanation": "via I 80, I 76 West is both the fastest and safest route (0 severe mi, 0 high mi).",
+  "warnings": [],
+  "routes": [
+    {
+      "id": "route-1",
+      "summary": "via I 80, I 76 West",
+      "source": "provider_alternative",
+      "eta_method": "annotations",
+      "distance_mi": 1003.06,
+      "duration_min": 884.3,
+      "arrival_time": "2026-12-07T04:44:18+00:00",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -87.632362,
+            41.881953
+          ],
+          [
+            -96.315142,
+            41.005715
+          ],
+          [
+            -104.986109,
+            39.741681
+          ]
+        ]
+      },
+      "metrics": {
+        "low_miles": 978.06,
+        "moderate_miles": 25.0,
+        "high_miles": 0.0,
+        "severe_miles": 0.0,
+        "no_travel_miles": 0.0,
+        "unknown_miles": 0.0,
+        "weather_coverage_pct": 100.0,
+        "avg_risk": 1.02,
+        "worst_level": "moderate"
+      },
+      "checkpoints": [
+        {
+          "mile": 0.0,
+          "lat": 41.88195,
+          "lng": -87.63236,
+          "eta": "2026-12-06T14:00:00+00:00",
+          "owned_miles": 12.5,
+          "weather": {
+            "wind_mph": 6.1,
+            "gust_mph": 9.8,
+            "rain_in_hr": 0.028,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "low",
+            "score": 1,
+            "reason": "All weather conditions are low risk"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        },
+        {
+          "mile": 25.0,
+          "lat": 41.81022,
+          "lng": -88.06824,
+          "eta": "2026-12-06T14:40:07.768667+00:00",
+          "owned_miles": 25.0,
+          "weather": {
+            "wind_mph": 8.4,
+            "gust_mph": 14.5,
+            "rain_in_hr": 0.114,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "moderate",
+            "score": 2,
+            "reason": "Rain 0.114 in/hr \u2192 Moderate"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        }
+      ],
+      "rank": 1,
+      "recommended": true
+    },
+    {
+      "id": "route-2",
+      "summary": "via I 55 South, I 70",
+      "source": "provider_alternative",
+      "eta_method": "annotations",
+      "distance_mi": 1112.94,
+      "duration_min": 1002.57,
+      "arrival_time": "2026-12-07T06:42:34.200000+00:00",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -87.632362,
+            41.881953
+          ],
+          [
+            -94.217742,
+            39.753772
+          ],
+          [
+            -104.986109,
+            39.741681
+          ]
+        ]
+      },
+      "metrics": {
+        "low_miles": 1087.94,
+        "moderate_miles": 25.0,
+        "high_miles": 0.0,
+        "severe_miles": 0.0,
+        "no_travel_miles": 0.0,
+        "unknown_miles": 0.0,
+        "weather_coverage_pct": 100.0,
+        "avg_risk": 1.02,
+        "worst_level": "moderate"
+      },
+      "checkpoints": [
+        {
+          "mile": 0.0,
+          "lat": 41.88195,
+          "lng": -87.63236,
+          "eta": "2026-12-06T14:00:00+00:00",
+          "owned_miles": 12.5,
+          "weather": {
+            "wind_mph": 6.1,
+            "gust_mph": 9.8,
+            "rain_in_hr": 0.028,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "low",
+            "score": 1,
+            "reason": "All weather conditions are low risk"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        },
+        {
+          "mile": 25.0,
+          "lat": 41.71408,
+          "lng": -88.01232,
+          "eta": "2026-12-06T14:42:56.761453+00:00",
+          "owned_miles": 25.0,
+          "weather": {
+            "wind_mph": 8.4,
+            "gust_mph": 15.0,
+            "rain_in_hr": 0.142,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "moderate",
+            "score": 2,
+            "reason": "Rain 0.142 in/hr \u2192 Moderate"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        }
+      ],
+      "rank": 2,
+      "recommended": false
+    },
+    {
+      "id": "route-3",
+      "summary": "via I 55 South, US 36 / US 36, I 70",
+      "source": "generated_via",
+      "eta_method": "annotations",
+      "distance_mi": 1064.53,
+      "duration_min": 1050.7,
+      "arrival_time": "2026-12-07T07:30:42+00:00",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -87.632362,
+            41.881953
+          ],
+          [
+            -93.111755,
+            39.780501
+          ],
+          [
+            -104.986109,
+            39.741681
+          ]
+        ]
+      },
+      "metrics": {
+        "low_miles": 1039.54,
+        "moderate_miles": 25.0,
+        "high_miles": 0.0,
+        "severe_miles": 0.0,
+        "no_travel_miles": 0.0,
+        "unknown_miles": 0.0,
+        "weather_coverage_pct": 100.0,
+        "avg_risk": 1.02,
+        "worst_level": "moderate"
+      },
+      "checkpoints": [
+        {
+          "mile": 0.0,
+          "lat": 41.88195,
+          "lng": -87.63236,
+          "eta": "2026-12-06T14:00:00+00:00",
+          "owned_miles": 12.5,
+          "weather": {
+            "wind_mph": 6.1,
+            "gust_mph": 9.8,
+            "rain_in_hr": 0.028,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "low",
+            "score": 1,
+            "reason": "All weather conditions are low risk"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        },
+        {
+          "mile": 25.0,
+          "lat": 41.71408,
+          "lng": -88.01232,
+          "eta": "2026-12-06T14:42:09.637524+00:00",
+          "owned_miles": 25.0,
+          "weather": {
+            "wind_mph": 8.4,
+            "gust_mph": 15.0,
+            "rain_in_hr": 0.142,
+            "snow_in_hr": 0.0
+          },
+          "risk": {
+            "level": "moderate",
+            "score": 2,
+            "reason": "Rain 0.142 in/hr \u2192 Moderate"
+          },
+          "forecast_extrapolated": false,
+          "weather_unavailable": false
+        }
+      ],
+      "rank": 3,
+      "recommended": false
+    }
+  ],
+  "meta": {
+    "wasted_via_calls": 0,
+    "timings_ms": {
+      "routing": 2302.9,
+      "sampling": 0.7,
+      "weather": 2135.8,
+      "classify": 146.9,
+      "total": 4586.4
+    }
+  }
+}
