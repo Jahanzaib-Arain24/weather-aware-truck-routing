@@ -43,8 +43,11 @@ describe('format helpers', () => {
 
   it('collapses consecutive duplicate road names in route summaries', () => {
     expect(formatRouteSummary('US 36 / US 36')).toBe('US 36')
-    expect(formatRouteSummary('I-80 W / US 36 / US 36 / I-70 E')).toBe('I-80 W / US 36 / I-70 E')
-    expect(formatRouteSummary('I-80 / US 36 / I-80')).toBe('I-80 / US 36 / I-80')
+    expect(formatRouteSummary('I 55 South, US 36 / US 36, I 70')).toBe(
+      'I 55 South, US 36, I 70'
+    )
+    expect(formatRouteSummary('I-80 W / us 36 / US 36 / I-70 E')).toBe('I-80 W, us 36, I-70 E')
+    expect(formatRouteSummary('I-80 / US 36 / I-80')).toBe('I-80, US 36, I-80')
     expect(formatRouteSummary('')).toBe('')
     expect(formatRouteSummary(null)).toBe('')
   })

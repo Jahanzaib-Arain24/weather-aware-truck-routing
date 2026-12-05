@@ -74,20 +74,23 @@ export function localInputToTzIso(localValue, offsetMinutesOverride = null) {
 }
 
 /**
- * Collapse consecutive duplicate road names in a route summary
- * (e.g. "US 36 / US 36" -> "US 36").
+ * Collapse consecutive duplicate road names (case-insensitive) across "/" and ","
+ * separators in a route summary (e.g. "I 55 South, US 36 / US 36, I 70" -> "I 55 South, US 36, I 70").
  */
 export function formatRouteSummary(summary) {
   if (!summary || typeof summary !== 'string') return ''
-  const parts = summary
-    .split('/')
-    .map((p) => p.trim())
+  const tokens = summary
+    .split(/\s*(?:\/|,)\s*/)
+    .map((t) => t.trim())
     .filter(Boolean)
   const deduped = []
-  for (const part of parts) {
-    if (deduped.length === 0 || deduped[deduped.length - 1] !== part) {
-      deduped.push(part)
+  for (const token of tokens) {
+    if (
+      deduped.length === 0 ||
+      deduped[deduped.length - 1].toLowerCase() !== token.toLowerCase()
+    ) {
+      deduped.push(token)
     }
   }
-  return deduped.join(' / ')
+  return deduped.join(', ')
 }

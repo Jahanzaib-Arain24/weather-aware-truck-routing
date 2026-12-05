@@ -1,0 +1,231 @@
+import { memo, useEffect, useMemo } from 'react'
+import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
+import 'leaflet/dist/leaflet.css'
+import CheckpointMarker from './CheckpointMarker'
+import MapLegend from './MapLegend'
+import {
+  getAllRoutesBounds,
+  getRouteColor,
+  sortRoutesForDrawing,
+  toLatLngPositions,
+} from '../lib/mapHelpers'
+
+const US_CENTER = [39.8283, -98.5795]
+const US_ZOOM = 4
+const TRANSPARENT_TILE_URL =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
+function MapFitBounds({ data }) {
+  const map = useMap()
+
+  useEffect(() => {
+    const routes = data?.routes
+    if (!routes?.length) return
+    const bounds = getAllRoutesBounds(routes)
+    if (bounds) {
+      map.fitBounds(bounds, { padding: [32, 32] })
+    }
+  }, [data, map])
+
+  return null
+}
+
+function MapResizeObserver() {
+  const map = useMap()
+
+  useEffect(() => {
+    const container = map.getContainer()
+    if (!container || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize()
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [map])
+
+  return null
+}
+
+const RouteLayer = memo(function RouteLayer({
+  routeId,
+  positions,
+  color,
+  isSelected,
+  isRecommended,
+  onSelect,
+}) {
+  const pane = isSelected
+    ? 'routes-selected'
+    : isRecommended
+      ? 'routes-recommended'
+      : 'routes-other'
+
+  const visiblePathOptions = useMemo(
+    () => ({
+      color,
+      weight: isSelected ? 5 : isRecommended ? 4.5 : 3.5,
+      opacity: isSelected ? 1 : isRecommended ? 0.72 : 0.45,
+    }),
+    [color, isSelected, isRecommended]
+  )
+
+  const hitPathOptions = useMemo(
+    () => ({
+      color,
+      weight: 12,
+      opacity: 0,
+    }),
+    [color]
+  )
+
+  const eventHandlers = useMemo(
+    () => ({
+      click: () => onSelect(routeId),
+    }),
+    [onSelect, routeId]
+  )
+
+  if (positions.length === 0) return null
+
+  return (
+    <>
+      <Polyline
+        positions={positions}
+        pathOptions={visiblePathOptions}
+        pane={pane}
+        interactive={false}
+      />
+      <Polyline
+        positions={positions}
+        pathOptions={hitPathOptions}
+        pane={pane}
+        eventHandlers={eventHandlers}
+      />
+    </>
+  )
+})
+
+const ORIGIN_STYLE = {
+  color: '#ffffff',
+  fillColor: '#16a34a',
+  fillOpacity: 1,
+  weight: 2.5,
+}
+
+const DEST_STYLE = {
+  color: '#ffffff',
+  fillColor: '#dc2626',
+  fillOpacity: 1,
+  weight: 2.5,
+}
+
+export default function MapView({ data, selectedRouteId, onSelectRoute }) {
+  const routes = data?.routes || []
+
+  const routeMetaMap = useMemo(() => {
+    const map = new Map()
+    routes.forEach((route, idx) => {
+      map.set(route.id, {
+        color: getRouteColor(idx),
+        positions: toLatLngPositions(route.geometry?.coordinates),
+      })
+    })
+    return map
+  }, [routes])
+
+  const orderedRoutes = useMemo(
+    () => sortRoutesForDrawing(routes, selectedRouteId),
+    [routes, selectedRouteId]
+  )
+
+  const selectedRoute = useMemo(
+    () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
+    [routes, selectedRouteId]
+  )
+
+  const endpoints = useMemo(() => {
+    if (!selectedRoute) return null
+    const positions = routeMetaMap.get(selectedRoute.id)?.positions || []
+    if (positions.length < 2) return null
+    return {
+      origin: positions[0],
+      destination: positions[positions.length - 1],
+    }
+  }, [selectedRoute, routeMetaMap])
+
+  const checkpoints = selectedRoute?.checkpoints || []
+
+  return (
+    <div className="relative w-full h-full">
+      <MapContainer
+        center={US_CENTER}
+        zoom={US_ZOOM}
+        preferCanvas={true}
+        className="w-full h-full z-0"
+      >
+        <TileLayer
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          keepBuffer={4}
+          errorTileUrl={TRANSPARENT_TILE_URL}
+        />
+
+        <Pane name="routes-other" style={{ zIndex: 410 }} />
+        <Pane name="routes-recommended" style={{ zIndex: 420 }} />
+        <Pane name="routes-selected" style={{ zIndex: 430 }} />
+        <Pane name="checkpoints-pane" style={{ zIndex: 450 }} />
+        <Pane name="endpoints-pane" style={{ zIndex: 460 }} />
+
+        <MapFitBounds data={data} />
+        <MapResizeObserver />
+
+        {orderedRoutes.map((route) => {
+          const meta = routeMetaMap.get(route.id)
+          if (!meta) return null
+          return (
+            <RouteLayer
+              key={route.id}
+              routeId={route.id}
+              positions={meta.positions}
+              color={meta.color}
+              isSelected={route.id === selectedRouteId}
+              isRecommended={Boolean(route.recommended)}
+              onSelect={onSelectRoute}
+            />
+          )
+        })}
+
+        {checkpoints.map((cp) => (
+          <CheckpointMarker key={`${selectedRoute.id}-${cp.mile}`} checkpoint={cp} />
+        ))}
+
+        {endpoints && (
+          <>
+            <CircleMarker
+              center={endpoints.origin}
+              radius={7}
+              pathOptions={ORIGIN_STYLE}
+              pane="endpoints-pane"
+            >
+              <Popup maxWidth={200}>
+                <span className="text-xs font-semibold text-slate-900">Origin</span>
+              </Popup>
+            </CircleMarker>
+            <CircleMarker
+              center={endpoints.destination}
+              radius={7}
+              pathOptions={DEST_STYLE}
+              pane="endpoints-pane"
+            >
+              <Popup maxWidth={200}>
+                <span className="text-xs font-semibold text-slate-900">Destination</span>
+              </Popup>
+            </CircleMarker>
+          </>
+        )}
+      </MapContainer>
+
+      <MapLegend routes={routes} />
+    </div>
+  )
+}

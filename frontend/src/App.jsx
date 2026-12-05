@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Map, Truck } from 'lucide-react'
+import { Truck } from 'lucide-react'
 import SearchForm from './components/SearchForm'
 import RouteList from './components/RouteList'
 import Skeletons from './components/Skeletons'
 import ErrorBanner from './components/ErrorBanner'
+import MapView from './components/MapView'
 import { useAnalyze } from './hooks/useAnalyze'
 
 export default function App() {
@@ -18,7 +19,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">
-      <aside className="w-full lg:w-[380px] lg:h-screen lg:overflow-y-auto shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-5 space-y-6">
+      <aside className="order-2 lg:order-1 w-full lg:w-[380px] lg:h-screen lg:overflow-y-auto shrink-0 bg-white border-t lg:border-t-0 lg:border-r border-slate-200 p-5 space-y-6">
         <header className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
             <Truck className="w-5 h-5" />
@@ -57,15 +58,12 @@ export default function App() {
         </section>
       </aside>
 
-      <main className="flex-1 min-h-[320px] lg:h-screen p-4 lg:p-6 flex items-center justify-center bg-slate-100">
-        <div className="w-full h-full min-h-[280px] rounded-2xl border border-dashed border-slate-300 bg-white/80 flex flex-col items-center justify-center p-6 text-center">
-          <Map className="w-10 h-10 text-slate-400 mb-3" />
-          <p className="text-sm font-semibold text-slate-700">Map coming in the next step</p>
-          <p className="mt-1 text-xs text-slate-500 max-w-xs">
-            Interactive routes, risk checkpoints, and 48-hour weather heatmap will render here in
-            Phase 7 &amp; 8.
-          </p>
-        </div>
+      <main className="order-1 lg:order-2 h-[45vh] min-h-[260px] lg:h-screen lg:flex-1 bg-slate-100">
+        <MapView
+          data={data}
+          selectedRouteId={selectedRouteId}
+          onSelectRoute={setSelectedRouteId}
+        />
       </main>
     </div>
   )

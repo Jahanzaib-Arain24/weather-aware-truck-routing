@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronUp, Info } from 'lucide-react'
 import RouteCard from './RouteCard'
+import { getRouteColor } from '../lib/mapHelpers'
 
 export default function RouteList({ data, selectedRouteId, onSelectRoute }) {
   const [warningsOpen, setWarningsOpen] = useState(true)
@@ -61,10 +62,11 @@ export default function RouteList({ data, selectedRouteId, onSelectRoute }) {
       )}
 
       <div className="space-y-2.5">
-        {routes.map((route) => (
+        {routes.map((route, idx) => (
           <RouteCard
             key={route.id}
             route={route}
+            routeColor={getRouteColor(idx)}
             fastestRoute={fastestRoute}
             selected={selectedRouteId === route.id}
             onSelect={onSelectRoute}
