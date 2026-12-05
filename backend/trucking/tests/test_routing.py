@@ -408,3 +408,196 @@ def test_all_via_candidates_fail_returns_two_routes_with_warning() -> None:
     assert result["routes_returned"] == 2
     assert len(result["routes"]) == 2
     assert any("2 route" in w.lower() or "fewer than 3" in w.lower() for w in result["warnings"])
+
+
+def test_ensure_three_routes_early_exit_skips_slow_candidate_and_picks_shortest() -> None:
+    """Early exit returns quickly without waiting for slow threads and picks shortest valid route."""
+    import time as _time
+    from trucking.services.routing import ensure_three_routes
+
+    base_coords = [[-87.6298, 41.8781], [-96.0, 41.5], [-104.9903, 39.7392]]
+    alt_coords = [[-87.6298, 41.8781], [-96.0, 39.0], [-104.9903, 39.7392]]
+    via_short_coords = [[-87.6298, 41.8781], [-96.0, 43.2], [-104.9903, 39.7392]]
+    via_med_coords = [[-87.6298, 41.8781], [-96.0, 43.5], [-104.9903, 39.7392]]
+
+    initial = [
+        {
+            "id": "route-1",
+            "summary": "via I-80 W",
+            "distance_mi": 1000.0,
+            "duration_min": 900.0,
+            "coordinates": base_coords,
+            "cumulative_miles": [0.0, 500.0, 1000.0],
+            "cumulative_seconds": [0.0, 27000.0, 54000.0],
+            "provider": "mapbox",
+            "source": "provider_alternative",
+            "eta_method": "annotations",
+        },
+        {
+            "id": "route-2",
+            "summary": "via I-70 W",
+            "distance_mi": 1100.0,
+            "duration_min": 1000.0,
+            "coordinates": alt_coords,
+            "cumulative_miles": [0.0, 550.0, 1100.0],
+            "cumulative_seconds": [0.0, 30000.0, 60000.0],
+            "provider": "mapbox",
+            "source": "provider_alternative",
+            "eta_method": "annotations",
+        },
+    ]
+
+    class FakeSlowProvider:
+        name = "mapbox"
+
+        def __init__(self) -> None:
+            import threading
+            self._lock = threading.Lock()
+            self._idx = 0
+
+        def get_route_via(self, origin, via, destination):
+            with self._lock:
+                self._idx += 1
+                call_num = self._idx
+            if call_num == 1:
+                _time.sleep(0.02)
+                return {
+                    "id": "cand-med",
+                    "summary": "via I-94",
+                    "distance_mi": 1120.0,
+                    "duration_min": 980.0,
+                    "coordinates": via_med_coords,
+                    "cumulative_miles": [0.0, 560.0, 1120.0],
+                    "cumulative_seconds": [0.0, 29400.0, 58800.0],
+                    "provider": "mapbox",
+                    "source": "generated_via",
+                    "eta_method": "annotations",
+                }
+            if call_num == 2:
+                _time.sleep(0.05)
+                return {
+                    "id": "cand-short",
+                    "summary": "via I-90",
+                    "distance_mi": 1040.0,
+                    "duration_min": 950.0,
+                    "coordinates": via_short_coords,
+                    "cumulative_miles": [0.0, 520.0, 1040.0],
+                    "cumulative_seconds": [0.0, 28500.0, 57000.0],
+                    "provider": "mapbox",
+                    "source": "generated_via",
+                    "eta_method": "annotations",
+                }
+            _time.sleep(2.5)
+            return None
+
+    t0 = _time.perf_counter()
+    routes, _ = ensure_three_routes(
+        FakeSlowProvider(),
+        ORIGIN,
+        DEST,
+        initial,
+        grace_seconds=0.3,
+        hard_budget_seconds=5.0,
+    )
+    elapsed = _time.perf_counter() - t0
+
+    assert elapsed < 1.8  # did NOT wait for the 2.5s slow thread
+    assert len(routes) == 3
+    assert any(r["summary"] == "via I-90" and r["source"] == "generated_via" for r in routes)
+
+
+@responses.activate
+def test_via_snapping_over_30_miles_rejected() -> None:
+    """Via candidate whose snapped waypoint is > 30 miles from requested via is rejected."""
+    base_coords = [[-87.6298, 41.8781], [-96.0, 41.5], [-104.9903, 39.7392]]
+    alt_coords = [[-87.6298, 41.8781], [-96.0, 39.0], [-104.9903, 39.7392]]
+    via_coords = [[-87.6298, 41.8781], [-96.0, 43.2], [-104.9903, 39.7392]]
+
+    responses.add(
+        responses.GET,
+        f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
+        json={
+            "code": "Ok",
+            "routes": [
+                _long_route(base_coords, 1000.0, 900.0, "I-80 W"),
+                _long_route(alt_coords, 1100.0, 1000.0, "I-70 W"),
+            ],
+        },
+        status=200,
+    )
+
+    import re as _re
+    via_route = _long_route(via_coords, 1050.0, 950.0, "I-90 W")
+    # Snapped middle waypoint is at lat=35.0, lng=-96.0 (~400+ miles off!)
+    responses.add(
+        responses.GET,
+        _re.compile(r"^https://api\.mapbox\.com/directions/v5/mapbox/driving/[^;]+;[^;]+;[^?]+"),
+        json={
+            "code": "Ok",
+            "waypoints": [
+                {"location": [-87.6298, 41.8781]},
+                {"location": [-96.0, 35.0]},
+                {"location": [-104.9903, 39.7392]},
+            ],
+            "routes": [via_route],
+        },
+        status=200,
+    )
+
+    result = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
+    assert result["routes_returned"] == 2
+    assert any("snap" in d.lower() for d in result["via_diagnostics"])
+
+
+def test_wave2_runs_only_when_wave1_leaves_fewer_than_three_routes() -> None:
+    """Wave 2 runs only when Primary + Wave 1 yield < 3 routes."""
+    from trucking.services.routing import ensure_three_routes_parallel
+
+    base_coords = [[-87.6298, 41.8781], [-96.0, 41.5], [-104.9903, 39.7392]]
+    via_north = [[-87.6298, 41.8781], [-96.0, 43.2], [-104.9903, 39.7392]]
+    via_south = [[-87.6298, 41.8781], [-96.0, 38.5], [-104.9903, 39.7392]]
+
+    class FakeWaveProvider:
+        name = "mapbox"
+
+        def __init__(self) -> None:
+            self.via_calls = 0
+
+        def get_routes(self, origin, destination):
+            return [{
+                "id": "route-1",
+                "summary": "via I-80 W",
+                "distance_mi": 1000.0,
+                "duration_min": 900.0,
+                "coordinates": base_coords,
+                "cumulative_miles": [0.0, 500.0, 1000.0],
+                "cumulative_seconds": [0.0, 27000.0, 54000.0],
+                "provider": "mapbox",
+                "source": "provider_alternative",
+                "eta_method": "annotations",
+            }]
+
+        def get_route_via(self, origin, via, destination):
+            self.via_calls += 1
+            # Wave 1 (first 3 calls) returns None; Wave 2 supplies 2 distinct routes
+            if self.via_calls <= 3:
+                return None
+            coords = via_north if self.via_calls == 4 else via_south
+            return {
+                "id": f"via-{self.via_calls}",
+                "summary": f"via Wave2-{self.via_calls}",
+                "distance_mi": 1050.0 + self.via_calls,
+                "duration_min": 950.0 + self.via_calls,
+                "coordinates": coords,
+                "cumulative_miles": [0.0, 525.0, 1050.0 + self.via_calls],
+                "cumulative_seconds": [0.0, 28500.0, (950.0 + self.via_calls) * 60.0],
+                "provider": "mapbox",
+                "source": "generated_via",
+                "eta_method": "annotations",
+                "snapped_via": via,
+            }
+
+    prov = FakeWaveProvider()
+    res = ensure_three_routes_parallel(prov, ORIGIN, DEST)
+    assert len(res["routes"]) == 3
+    assert prov.via_calls == 6  # 3 in Wave 1 + 3 in Wave 2

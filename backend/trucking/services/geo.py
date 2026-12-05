@@ -264,12 +264,67 @@ def route_overlap_ratio(
     if not cand_pts or not exist_pts:
         return 0.0
 
+    # Fast bounding filter: 3 miles is ~0.05 deg lat; 0.08 deg covers any valid lng at US lats.
+    deg_limit = 0.08
     covered = 0
     for clat, clng in cand_pts:
-        if any(haversine_miles(clat, clng, elat, elng) <= threshold_mi for elat, elng in exist_pts):
-            covered += 1
+        for elat, elng in exist_pts:
+            if abs(clat - elat) <= deg_limit and abs(clng - elng) <= deg_limit:
+                if haversine_miles(clat, clng, elat, elng) <= threshold_mi:
+                    covered += 1
+                    break
 
     return covered / len(cand_pts)
+
+
+def line_offset_via_points(
+    origin: dict[str, float],
+    destination: dict[str, float],
+    wave: int = 1,
+    offset_ratio: float = 0.08,
+    min_offset_mi: float = 25.0,
+    max_offset_mi: float = 120.0,
+) -> list[dict[str, float]]:
+    """Generate perpendicular offset via-points from the straight origin->destination line.
+
+    Wave 1 returns 3 points: 50% (+ and -) and 35% (+).
+    Wave 2 returns 3 points: 65% (+ and -) and 35% (-).
+    """
+    o_lat, o_lng = float(origin["lat"]), float(origin["lng"])
+    d_lat, d_lng = float(destination["lat"]), float(destination["lng"])
+    straight_mi = haversine_miles(o_lat, o_lng, d_lat, d_lng)
+    if straight_mi <= 0.0:
+        return []
+
+    offset_mi = min(max_offset_mi, max(min_offset_mi, straight_mi * offset_ratio))
+    mid_lat = (o_lat + d_lat) / 2.0
+    cos_lat = max(0.2, math.cos(math.radians(mid_lat)))
+
+    tx = (d_lng - o_lng) * 69.0 * cos_lat
+    ty = (d_lat - o_lat) * 69.0
+    t_len = math.hypot(tx, ty)
+    if t_len == 0.0:
+        return []
+
+    nx = -ty / t_len
+    ny = tx / t_len
+
+    specs = (
+        [(0.50, 1.0), (0.50, -1.0), (0.35, 1.0)]
+        if wave == 1
+        else [(0.65, 1.0), (0.65, -1.0), (0.35, -1.0)]
+    )
+
+    via_points: list[dict[str, float]] = []
+    for frac, sign in specs:
+        base_lat = o_lat + frac * (d_lat - o_lat)
+        base_lng = o_lng + frac * (d_lng - o_lng)
+        pt_cos = max(0.2, math.cos(math.radians(base_lat)))
+        dlat = (sign * ny * offset_mi) / 69.0
+        dlng = (sign * nx * offset_mi) / (69.0 * pt_cos)
+        via_points.append({"lat": round(base_lat + dlat, 5), "lng": round(base_lng + dlng, 5)})
+
+    return via_points
 
 
 def backtracking_fraction(

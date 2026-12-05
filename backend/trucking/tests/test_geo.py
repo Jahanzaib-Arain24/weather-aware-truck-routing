@@ -9,6 +9,7 @@ from trucking.services.geo import (
     backtracking_fraction,
     haversine_miles,
     interpolate_point_at_mile,
+    line_offset_via_points,
     offset_via_points,
     route_overlap_ratio,
     simplify_polyline,
@@ -137,3 +138,27 @@ def test_backtracking_fraction_detects_loop_moving_away_from_dest() -> None:
         )
         loop_miles.append(loop_miles[-1] + d)
     assert backtracking_fraction(loop_coords, loop_miles) > 0.10
+
+
+def test_line_offset_via_points_east_west_waves() -> None:
+    """Straight-line via points produce Wave 1 (3 pts) and Wave 2 (3 pts) perpendicular."""
+    origin = {"lat": 40.0, "lng": -94.0}
+    dest = {"lat": 40.0, "lng": -86.0}
+    straight_mi = haversine_miles(40.0, -94.0, 40.0, -86.0)
+    expected_offset = min(120.0, max(25.0, straight_mi * 0.08))
+
+    wave1 = line_offset_via_points(origin, dest, wave=1)
+    wave2 = line_offset_via_points(origin, dest, wave=2)
+
+    assert len(wave1) == 3
+    assert len(wave2) == 3
+    # Wave 1: 50% (+ and -), 35% (+) -> 2 North, 1 South
+    assert sum(1 for p in wave1 if p["lat"] > 40.0) == 2
+    assert sum(1 for p in wave1 if p["lat"] < 40.0) == 1
+    # Wave 2: 65% (+ and -), 35% (-) -> 1 North, 2 South
+    assert sum(1 for p in wave2 if p["lat"] > 40.0) == 1
+    assert sum(1 for p in wave2 if p["lat"] < 40.0) == 2
+
+    for pt in wave1 + wave2:
+        dist = haversine_miles(40.0, pt["lng"], pt["lat"], pt["lng"])
+        assert dist == pytest.approx(expected_offset, rel=0.05)

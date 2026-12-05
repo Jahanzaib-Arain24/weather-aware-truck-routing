@@ -1,17 +1,21 @@
 """Routing providers (Mapbox Directions v5 and OSRM fallback) with caching."""
 
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import logging
 import os
+import threading
+import time
 from typing import Any
 
 from django.core.cache import cache
 import requests
+from requests.adapters import HTTPAdapter
 
 from trucking.services.geo import (
     backtracking_fraction,
     haversine_miles,
+    line_offset_via_points,
     offset_via_points,
     route_overlap_ratio,
 )
@@ -20,9 +24,27 @@ logger = logging.getLogger(__name__)
 
 METERS_PER_MILE = 1609.344
 REQUEST_TIMEOUT = (5, 15)  # (connect_s, read_s)
+VIA_REQUEST_TIMEOUT = (5, 10)  # (connect_s, read_s) for parallel via candidates
+VIA_GRACE_SECONDS = 1.5
+ROUTING_HARD_BUDGET_SECONDS = 10.0
+MAX_VIA_SNAP_MILES = 30.0
 ROUTING_CACHE_TTL = 600  # 10 minutes
 MAPBOX_DIRECTIONS_URL = "https://api.mapbox.com/directions/v5/mapbox/driving"
 OSRM_DIRECTIONS_URL = "https://router.project-osrm.org/route/v1/driving"
+
+_thread_local = threading.local()
+
+
+def _get_thread_session() -> requests.Session:
+    """Return a per-thread requests.Session with connection pooling (never shared across threads)."""
+    session = getattr(_thread_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=10, pool_maxsize=10)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+        _thread_local.session = session
+    return session
 
 
 class RoutingError(Exception):
@@ -60,11 +82,13 @@ def _http_get_with_retry(
     url: str,
     params: dict[str, Any],
     provider_label: str,
+    timeout: tuple[int, int] = REQUEST_TIMEOUT,
 ) -> requests.Response:
-    """Execute GET with (5s, 15s) timeout and a single retry on 5xx responses."""
+    """Execute GET with timeout and a single retry on 5xx responses."""
+    session = _get_thread_session()
     for attempt in range(2):
         try:
-            resp = requests.get(url, params=params, timeout=REQUEST_TIMEOUT)
+            resp = session.get(url, params=params, timeout=timeout)
         except requests.Timeout as exc:
             logger.warning("%s routing request timed out", provider_label)
             raise RoutingError(
@@ -128,8 +152,8 @@ def _build_cumulative_arrays(
     legs: list[dict[str, Any]],
     total_distance_m: float,
     total_duration_s: float,
-) -> tuple[list[float], list[float]]:
-    """Build cumulative_miles and cumulative_seconds aligned to coordinates."""
+) -> tuple[list[float], list[float], str]:
+    """Build cumulative_miles, cumulative_seconds, and eta_method aligned to coordinates."""
     n = len(coordinates)
     seg_distances_m: list[float] = []
     seg_durations_s: list[float] = []
@@ -146,7 +170,7 @@ def _build_cumulative_arrays(
         for dist_m, dur_s in zip(seg_distances_m, seg_durations_s):
             cum_miles.append(cum_miles[-1] + max(0.0, float(dist_m)) / METERS_PER_MILE)
             cum_seconds.append(cum_seconds[-1] + max(0.0, float(dur_s)))
-        return cum_miles, cum_seconds
+        return cum_miles, cum_seconds, "annotations"
 
     # Fallback when annotations are missing: compute segment miles via haversine
     # and distribute total_duration_s proportionally to segment distance.
@@ -168,7 +192,7 @@ def _build_cumulative_arrays(
         frac = (sm / raw_total_mi) if raw_total_mi > 0 else (1.0 / max(1, n - 1))
         cum_miles.append(cum_miles[-1] + target_total_mi * frac)
         cum_seconds.append(cum_seconds[-1] + total_duration_s * frac)
-    return cum_miles, cum_seconds
+    return cum_miles, cum_seconds, "proportional"
 
 
 def _is_valid_normalized_route(route: dict[str, Any]) -> bool:
@@ -202,7 +226,7 @@ def _normalize_routes(
         total_dur_s = float(raw.get("duration", 0.0))
         legs = raw.get("legs", [])
 
-        cum_miles, cum_seconds = _build_cumulative_arrays(
+        cum_miles, cum_seconds, eta_method = _build_cumulative_arrays(
             coords,
             legs,
             total_dist_m,
@@ -218,6 +242,7 @@ def _normalize_routes(
             "cumulative_seconds": cum_seconds,
             "provider": provider_name,
             "source": source,
+            "eta_method": eta_method,
         }
         if _is_valid_normalized_route(candidate):
             normalized.append(candidate)
@@ -252,7 +277,7 @@ class MapboxProvider(RoutingProvider):
             "annotations": "distance,duration",
             "access_token": self._token,
         }
-        resp = _http_get_with_retry(url, params, "Mapbox")
+        resp = _http_get_with_retry(url, params, "Mapbox", timeout=VIA_REQUEST_TIMEOUT)
         data = resp.json()
 
         if data.get("code") not in (None, "Ok") or not data.get("routes"):
@@ -283,12 +308,18 @@ class MapboxProvider(RoutingProvider):
             "annotations": "distance,duration",
             "access_token": self._token,
         }
-        resp = _http_get_with_retry(url, params, "Mapbox")
+        resp = _http_get_with_retry(url, params, "Mapbox", timeout=VIA_REQUEST_TIMEOUT)
         data = resp.json()
         if data.get("code") not in (None, "Ok") or not data.get("routes"):
             return None
         routes = _normalize_routes(data["routes"][:1], self.name, source="generated_via")
-        return routes[0] if routes else None
+        if not routes:
+            return None
+        waypoints = data.get("waypoints") or []
+        if len(waypoints) >= 2 and isinstance(waypoints[1].get("location"), list):
+            loc = waypoints[1]["location"]
+            routes[0]["snapped_via"] = {"lat": float(loc[1]), "lng": float(loc[0])}
+        return routes[0]
 
 
 class OsrmProvider(RoutingProvider):
@@ -310,7 +341,7 @@ class OsrmProvider(RoutingProvider):
             "overview": "full",
             "annotations": "distance,duration",
         }
-        resp = _http_get_with_retry(url, params, "OSRM")
+        resp = _http_get_with_retry(url, params, "OSRM", timeout=VIA_REQUEST_TIMEOUT)
         data = resp.json()
 
         if data.get("code") != "Ok" or not data.get("routes"):
@@ -340,12 +371,18 @@ class OsrmProvider(RoutingProvider):
             "overview": "full",
             "annotations": "distance,duration",
         }
-        resp = _http_get_with_retry(url, params, "OSRM")
+        resp = _http_get_with_retry(url, params, "OSRM", timeout=VIA_REQUEST_TIMEOUT)
         data = resp.json()
         if data.get("code") != "Ok" or not data.get("routes"):
             return None
         routes = _normalize_routes(data["routes"][:1], self.name, source="generated_via")
-        return routes[0] if routes else None
+        if not routes:
+            return None
+        waypoints = data.get("waypoints") or []
+        if len(waypoints) >= 2 and isinstance(waypoints[1].get("location"), list):
+            loc = waypoints[1]["location"]
+            routes[0]["snapped_via"] = {"lat": float(loc[1]), "lng": float(loc[0])}
+        return routes[0]
 
 
 def _route_cache_key(
@@ -379,60 +416,103 @@ def _max_overlap_with_routes(
     )
 
 
+def _evaluate_candidate(
+    via: dict[str, float],
+    cand: dict[str, Any],
+    fastest_dist: float,
+    accepted: list[dict[str, Any]],
+) -> tuple[bool, str]:
+    """Check snap distance, route distance, backtracking, and overlap for one via candidate."""
+    label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+    snapped = cand.get("snapped_via")
+    if isinstance(snapped, dict):
+        snap_mi = haversine_miles(via["lat"], via["lng"], snapped["lat"], snapped["lng"])
+        if snap_mi > MAX_VIA_SNAP_MILES:
+            return False, f"{label}: rejected (snap {snap_mi:.1f} mi > {MAX_VIA_SNAP_MILES:.0f} mi)"
+    dist_ratio = cand["distance_mi"] / fastest_dist
+    if dist_ratio > 1.35:
+        return False, f"{label}: rejected (distance {dist_ratio:.2f}x > 1.35x)"
+    bt = backtracking_fraction(cand["coordinates"], cand["cumulative_miles"])
+    if bt > 0.10:
+        return False, f"{label}: rejected (backtracking {bt * 100:.0f}% > 10%)"
+    overlap = _max_overlap_with_routes(cand, accepted)
+    if overlap > 0.80:
+        return False, f"{label}: rejected (overlap {overlap * 100:.0f}% > 80%)"
+    return True, ""
+
+
 def ensure_three_routes(
     provider: RoutingProvider,
     origin: dict[str, float],
     destination: dict[str, float],
     initial_routes: list[dict[str, Any]],
+    grace_seconds: float = VIA_GRACE_SECONDS,
+    hard_budget_seconds: float = ROUTING_HARD_BUDGET_SECONDS,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Ensure up to 3 distinct routes by generating perpendicular via-point candidates if < 3."""
+    """Ensure up to 3 distinct routes with parallel via calls, grace window, and early exit."""
     if len(initial_routes) >= 3 or not initial_routes:
         return initial_routes[:3], []
 
     accepted = list(initial_routes)
+    needed = 3 - len(accepted)
     fastest = accepted[0]
     fastest_dist = fastest["distance_mi"]
     via_points = offset_via_points(fastest["coordinates"], fastest["cumulative_miles"])
     diagnostics: list[str] = []
 
-    raw_candidates: list[tuple[dict[str, float], dict[str, Any]]] = []
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    survivors: list[tuple[dict[str, float], dict[str, Any]]] = []
+    start_ts = time.monotonic()
+    hard_deadline = start_ts + hard_budget_seconds
+    grace_deadline: float | None = None
+
+    # Do not use `with ThreadPoolExecutor` so early exit does not block on slow threads.
+    executor = ThreadPoolExecutor(max_workers=len(via_points) or 1)
+    try:
         future_map = {
             executor.submit(provider.get_route_via, origin, via, destination): via
             for via in via_points
         }
-        for future in as_completed(future_map):
-            via = future_map[future]
-            label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
-            try:
-                cand = future.result()
-            except RoutingError:
-                diagnostics.append(f"{label}: skipped (provider error)")
-                continue
-            except Exception:
-                diagnostics.append(f"{label}: skipped (unexpected error)")
-                continue
-            if cand is None:
-                diagnostics.append(f"{label}: skipped (no route)")
-                continue
-            raw_candidates.append((via, cand))
+        pending = set(future_map.keys())
 
-    survivors: list[tuple[dict[str, float], dict[str, Any]]] = []
-    for via, cand in raw_candidates:
-        label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
-        dist_ratio = cand["distance_mi"] / fastest_dist
-        if dist_ratio > 1.35:
-            diagnostics.append(f"{label}: rejected (distance {dist_ratio:.2f}x > 1.35x)")
-            continue
-        bt = backtracking_fraction(cand["coordinates"], cand["cumulative_miles"])
-        if bt > 0.10:
-            diagnostics.append(f"{label}: rejected (backtracking {bt * 100:.0f}% > 10%)")
-            continue
-        overlap = _max_overlap_with_routes(cand, accepted)
-        if overlap > 0.80:
-            diagnostics.append(f"{label}: rejected (overlap {overlap * 100:.0f}% > 80%)")
-            continue
-        survivors.append((via, cand))
+        while pending:
+            now = time.monotonic()
+            deadline = hard_deadline if grace_deadline is None else min(hard_deadline, grace_deadline)
+            remaining = deadline - now
+            if remaining <= 0:
+                break
+
+            done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
+            if not done:
+                break
+
+            for future in done:
+                via = future_map[future]
+                label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+                try:
+                    cand = future.result()
+                except RoutingError:
+                    diagnostics.append(f"{label}: skipped (provider error)")
+                    continue
+                except Exception:
+                    diagnostics.append(f"{label}: skipped (unexpected error)")
+                    continue
+                if cand is None:
+                    diagnostics.append(f"{label}: skipped (no route)")
+                    continue
+
+                ok, reject_msg = _evaluate_candidate(via, cand, fastest_dist, accepted)
+                if ok:
+                    survivors.append((via, cand))
+                    if grace_deadline is None and len(survivors) >= needed:
+                        grace_deadline = time.monotonic() + grace_seconds
+                else:
+                    diagnostics.append(reject_msg)
+
+        for pending_future in pending:
+            via = future_map[pending_future]
+            diagnostics.append(f"via ({via['lat']:.2f}, {via['lng']:.2f}): cancelled (early exit)")
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     # Greedy selection: pick shortest surviving candidate, then re-check remaining against it.
     survivors.sort(key=lambda item: item[1]["distance_mi"])
@@ -461,6 +541,167 @@ def ensure_three_routes(
     return accepted, diagnostics
 
 
+def _greedy_select(
+    candidates: list[tuple[dict[str, float], dict[str, Any]]],
+    accepted: list[dict[str, Any]],
+    diagnostics: list[str],
+) -> None:
+    """Greedily pick shortest valid candidates while keeping pairwise overlap <= 80%."""
+    candidates.sort(key=lambda item: item[1]["distance_mi"])
+    for via, cand in candidates:
+        label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+        if len(accepted) >= 3:
+            diagnostics.append(f"{label}: skipped (3 routes already selected)")
+            continue
+        overlap = _max_overlap_with_routes(cand, accepted)
+        if overlap > 0.80:
+            diagnostics.append(
+                f"{label}: rejected (overlap {overlap * 100:.0f}% with selected route)"
+            )
+            continue
+        accepted.append(cand)
+        diagnostics.append(
+            f"{label}: accepted ({cand['distance_mi']:.1f} mi, overlap {overlap * 100:.0f}%)"
+        )
+
+
+def _run_via_wave(
+    provider: RoutingProvider,
+    origin: dict[str, float],
+    destination: dict[str, float],
+    via_points: list[dict[str, float]],
+    budget_seconds: float,
+) -> list[tuple[dict[str, float], dict[str, Any] | None, str | None]]:
+    """Fetch one wave of via candidates in parallel within budget_seconds."""
+    results: list[tuple[dict[str, float], dict[str, Any] | None, str | None]] = []
+    executor = ThreadPoolExecutor(max_workers=len(via_points) or 1)
+    try:
+        future_map = {
+            executor.submit(provider.get_route_via, origin, via, destination): via
+            for via in via_points
+        }
+        done, pending = wait(future_map.keys(), timeout=max(0.1, budget_seconds))
+        for future in done:
+            via = future_map[future]
+            try:
+                results.append((via, future.result(), None))
+            except RoutingError:
+                results.append((via, None, "provider error"))
+            except Exception:
+                results.append((via, None, "unexpected error"))
+        for future in pending:
+            via = future_map[future]
+            results.append((via, None, "cancelled (budget exceeded)"))
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+    return results
+
+
+def ensure_three_routes_parallel(
+    provider: RoutingProvider,
+    origin: dict[str, float],
+    destination: dict[str, float],
+    hard_budget_seconds: float = ROUTING_HARD_BUDGET_SECONDS,
+) -> dict[str, Any]:
+    """Run primary + Wave 1 via calls in parallel at t=0; run Wave 2 only if still < 3 routes."""
+    start_ts = time.monotonic()
+    hard_deadline = start_ts + hard_budget_seconds
+    wave1_vias = line_offset_via_points(origin, destination, wave=1)
+    diagnostics: list[str] = []
+    wasted_via_calls = 0
+
+    executor = ThreadPoolExecutor(max_workers=1 + len(wave1_vias))
+    try:
+        primary_future = executor.submit(provider.get_routes, origin, destination)
+        via_future_map = {
+            executor.submit(provider.get_route_via, origin, via, destination): via
+            for via in wave1_vias
+        }
+        initial_routes = primary_future.result()
+
+        if len(initial_routes) >= 3:
+            wasted_via_calls = len(via_future_map)
+            for f, via in via_future_map.items():
+                if not f.done():
+                    f.cancel()
+                diagnostics.append(f"via ({via['lat']:.2f}, {via['lng']:.2f}): cancelled (primary returned 3)")
+            return {
+                "routes": initial_routes[:3],
+                "via_diagnostics": diagnostics,
+                "wasted_via_calls": wasted_via_calls,
+            }
+
+        accepted = list(initial_routes)
+        fastest_dist = accepted[0]["distance_mi"]
+        remaining = max(0.1, hard_deadline - time.monotonic())
+        done_vias, pending_vias = wait(via_future_map.keys(), timeout=remaining)
+
+        wave1_raw: list[tuple[dict[str, float], dict[str, Any] | None, str | None]] = []
+        for f in done_vias:
+            via = via_future_map[f]
+            try:
+                wave1_raw.append((via, f.result(), None))
+            except RoutingError:
+                wave1_raw.append((via, None, "provider error"))
+            except Exception:
+                wave1_raw.append((via, None, "unexpected error"))
+        for f in pending_vias:
+            via = via_future_map[f]
+            wave1_raw.append((via, None, "cancelled (budget exceeded)"))
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+    survivors: list[tuple[dict[str, float], dict[str, Any]]] = []
+    for via, cand, err in wave1_raw:
+        label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+        if err:
+            diagnostics.append(f"{label}: skipped ({err})")
+            continue
+        if cand is None:
+            diagnostics.append(f"{label}: skipped (no route)")
+            continue
+        ok, reject_msg = _evaluate_candidate(via, cand, fastest_dist, accepted)
+        if ok:
+            survivors.append((via, cand))
+        else:
+            diagnostics.append(reject_msg)
+
+    _greedy_select(survivors, accepted, diagnostics)
+
+    # Wave 2 runs ONLY if still < 3 routes and meaningful budget remains.
+    remaining_budget = hard_deadline - time.monotonic()
+    if len(accepted) < 3 and remaining_budget > 1.5:
+        wave2_vias = line_offset_via_points(origin, destination, wave=2)
+        wave2_raw = _run_via_wave(provider, origin, destination, wave2_vias, remaining_budget)
+        w2_survivors: list[tuple[dict[str, float], dict[str, Any]]] = []
+        for via, cand, err in wave2_raw:
+            label = f"via ({via['lat']:.2f}, {via['lng']:.2f})"
+            if err:
+                diagnostics.append(f"{label}: skipped ({err})")
+                continue
+            if cand is None:
+                diagnostics.append(f"{label}: skipped (no route)")
+                continue
+            ok, reject_msg = _evaluate_candidate(via, cand, fastest_dist, accepted)
+            if ok:
+                w2_survivors.append((via, cand))
+            else:
+                diagnostics.append(reject_msg)
+        _greedy_select(w2_survivors, accepted, diagnostics)
+
+    accepted.sort(key=lambda r: r["duration_min"])
+    for idx, route in enumerate(accepted, start=1):
+        route["id"] = f"route-{idx}"
+        if route["summary"].startswith("Route "):
+            route["summary"] = f"Route {idx}"
+
+    return {
+        "routes": accepted,
+        "via_diagnostics": diagnostics,
+        "wasted_via_calls": wasted_via_calls,
+    }
+
+
 def get_routes_with_provider(
     origin: dict[str, float],
     destination: dict[str, float],
@@ -483,12 +724,19 @@ def get_routes_with_provider(
     if cached is not None:
         routes = cached["routes"]
         diagnostics = cached["via_diagnostics"]
+        wasted_via_calls = cached.get("wasted_via_calls", 0)
     else:
-        initial_routes = provider.get_routes(origin, destination)
-        routes, diagnostics = ensure_three_routes(provider, origin, destination, initial_routes)
+        res = ensure_three_routes_parallel(provider, origin, destination)
+        routes = res["routes"]
+        diagnostics = res["via_diagnostics"]
+        wasted_via_calls = res["wasted_via_calls"]
         cache.set(
             cache_key,
-            {"routes": routes, "via_diagnostics": diagnostics},
+            {
+                "routes": routes,
+                "via_diagnostics": diagnostics,
+                "wasted_via_calls": wasted_via_calls,
+            },
             timeout=ROUTING_CACHE_TTL,
         )
 
@@ -503,4 +751,5 @@ def get_routes_with_provider(
         "provider": provider.name,
         "warnings": warnings,
         "via_diagnostics": diagnostics,
+        "wasted_via_calls": wasted_via_calls,
     }
