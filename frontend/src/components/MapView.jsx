@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo } from 'react'
+import L from 'leaflet'
 import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import CheckpointMarker from './CheckpointMarker'
@@ -6,6 +7,7 @@ import MapLegend from './MapLegend'
 import {
   getAllRoutesBounds,
   getRouteColor,
+  MAP_PANES,
   sortRoutesForDrawing,
   toLatLngPositions,
 } from '../lib/mapHelpers'
@@ -55,10 +57,10 @@ const RouteLayer = memo(function RouteLayer({
   onSelect,
 }) {
   const pane = isSelected
-    ? 'routes-selected'
+    ? MAP_PANES.routesSelected.name
     : isRecommended
-      ? 'routes-recommended'
-      : 'routes-other'
+      ? MAP_PANES.routesRecommended.name
+      : MAP_PANES.routesOther.name
 
   const visiblePathOptions = useMemo(
     () => ({
@@ -80,7 +82,13 @@ const RouteLayer = memo(function RouteLayer({
 
   const eventHandlers = useMemo(
     () => ({
-      click: () => onSelect(routeId),
+      click: (e) => {
+        L.DomEvent.stopPropagation(e)
+        onSelect(routeId)
+      },
+      dblclick: (e) => {
+        L.DomEvent.stopPropagation(e)
+      },
     }),
     [onSelect, routeId]
   )
@@ -98,7 +106,8 @@ const RouteLayer = memo(function RouteLayer({
       <Polyline
         positions={positions}
         pathOptions={hitPathOptions}
-        pane={pane}
+        pane={MAP_PANES.hitLines.name}
+        bubblingMouseEvents={false}
         eventHandlers={eventHandlers}
       />
     </>
@@ -157,12 +166,7 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
 
   return (
     <div className="relative w-full h-full">
-      <MapContainer
-        center={US_CENTER}
-        zoom={US_ZOOM}
-        preferCanvas={true}
-        className="w-full h-full z-0"
-      >
+      <MapContainer center={US_CENTER} zoom={US_ZOOM} className="w-full h-full z-0">
         <TileLayer
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -170,11 +174,18 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
           errorTileUrl={TRANSPARENT_TILE_URL}
         />
 
-        <Pane name="routes-other" style={{ zIndex: 410 }} />
-        <Pane name="routes-recommended" style={{ zIndex: 420 }} />
-        <Pane name="routes-selected" style={{ zIndex: 430 }} />
-        <Pane name="checkpoints-pane" style={{ zIndex: 450 }} />
-        <Pane name="endpoints-pane" style={{ zIndex: 460 }} />
+        <Pane name={MAP_PANES.hitLines.name} style={{ zIndex: MAP_PANES.hitLines.zIndex }} />
+        <Pane name={MAP_PANES.routesOther.name} style={{ zIndex: MAP_PANES.routesOther.zIndex }} />
+        <Pane
+          name={MAP_PANES.routesRecommended.name}
+          style={{ zIndex: MAP_PANES.routesRecommended.zIndex }}
+        />
+        <Pane
+          name={MAP_PANES.routesSelected.name}
+          style={{ zIndex: MAP_PANES.routesSelected.zIndex }}
+        />
+        <Pane name={MAP_PANES.checkpoints.name} style={{ zIndex: MAP_PANES.checkpoints.zIndex }} />
+        <Pane name={MAP_PANES.endpoints.name} style={{ zIndex: MAP_PANES.endpoints.zIndex }} />
 
         <MapFitBounds data={data} />
         <MapResizeObserver />
@@ -205,7 +216,8 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
               center={endpoints.origin}
               radius={7}
               pathOptions={ORIGIN_STYLE}
-              pane="endpoints-pane"
+              pane={MAP_PANES.endpoints.name}
+              bubblingMouseEvents={false}
             >
               <Popup maxWidth={200}>
                 <span className="text-xs font-semibold text-slate-900">Origin</span>
@@ -215,7 +227,8 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
               center={endpoints.destination}
               radius={7}
               pathOptions={DEST_STYLE}
-              pane="endpoints-pane"
+              pane={MAP_PANES.endpoints.name}
+              bubblingMouseEvents={false}
             >
               <Popup maxWidth={200}>
                 <span className="text-xs font-semibold text-slate-900">Destination</span>

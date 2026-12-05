@@ -3,6 +3,7 @@ import {
   getAllRoutesBounds,
   getCheckpointMarkerStyle,
   getRouteColor,
+  MAP_PANES,
   sortRoutesForDrawing,
   toLatLngPositions,
 } from '../mapHelpers'
@@ -70,5 +71,14 @@ describe('mapHelpers', () => {
     // Unknown has a distinct dashed dark outline
     expect(styles[5].dashArray).toBeTruthy()
     expect(styles[5].color).not.toBe(styles[0].color)
+  })
+
+  it('orders map panes so checkpoints sit above route hit-lines and visible routes', () => {
+    expect(MAP_PANES.hitLines.zIndex).toBeLessThan(MAP_PANES.routesOther.zIndex)
+    expect(MAP_PANES.routesOther.zIndex).toBeLessThan(MAP_PANES.routesRecommended.zIndex)
+    expect(MAP_PANES.routesRecommended.zIndex).toBeLessThan(MAP_PANES.routesSelected.zIndex)
+    expect(MAP_PANES.routesSelected.zIndex).toBeLessThan(MAP_PANES.checkpoints.zIndex)
+    expect(MAP_PANES.checkpoints.zIndex).toBeGreaterThan(MAP_PANES.hitLines.zIndex)
+    expect(MAP_PANES.checkpoints.zIndex).toBeLessThan(MAP_PANES.endpoints.zIndex)
   })
 })

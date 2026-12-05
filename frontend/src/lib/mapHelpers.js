@@ -2,6 +2,15 @@ import { getRiskMeta } from './riskColors'
 
 export const ROUTE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#db2777']
 
+export const MAP_PANES = {
+  hitLines: { name: 'routes-hit', zIndex: 405 },
+  routesOther: { name: 'routes-other', zIndex: 410 },
+  routesRecommended: { name: 'routes-recommended', zIndex: 420 },
+  routesSelected: { name: 'routes-selected', zIndex: 430 },
+  checkpoints: { name: 'checkpoints-pane', zIndex: 450 },
+  endpoints: { name: 'endpoints-pane', zIndex: 460 },
+}
+
 /**
  * Return a distinct hex colour for a route by its index in the response list.
  */

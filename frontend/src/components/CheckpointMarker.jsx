@@ -1,7 +1,8 @@
 import { memo, useMemo } from 'react'
+import L from 'leaflet'
 import { CircleMarker, Popup } from 'react-leaflet'
 import { formatLocalDateTime, getDeviceTimezoneName } from '../lib/format'
-import { getCheckpointMarkerStyle } from '../lib/mapHelpers'
+import { getCheckpointMarkerStyle, MAP_PANES } from '../lib/mapHelpers'
 import { getRiskMeta } from '../lib/riskColors'
 
 const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
@@ -13,11 +14,25 @@ const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
   const center = useMemo(() => [checkpoint.lat, checkpoint.lng], [checkpoint.lat, checkpoint.lng])
   const { radius, ...pathOptions } = useMemo(() => getCheckpointMarkerStyle(level), [level])
   const tzName = useMemo(() => getDeviceTimezoneName(), [])
+  const eventHandlers = useMemo(
+    () => ({
+      click: (e) => L.DomEvent.stopPropagation(e),
+      dblclick: (e) => L.DomEvent.stopPropagation(e),
+    }),
+    []
+  )
 
   const w = checkpoint.weather || {}
 
   return (
-    <CircleMarker center={center} radius={radius} pathOptions={pathOptions} pane="checkpoints-pane">
+    <CircleMarker
+      center={center}
+      radius={radius}
+      pathOptions={pathOptions}
+      pane={MAP_PANES.checkpoints.name}
+      bubblingMouseEvents={false}
+      eventHandlers={eventHandlers}
+    >
       <Popup maxWidth={260} className="checkpoint-popup">
         <div className="text-xs text-slate-800 space-y-1.5 max-w-[236px] break-words whitespace-normal">
           <div className="flex items-center justify-between gap-2">
