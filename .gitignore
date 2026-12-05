@@ -5,6 +5,7 @@ __pycache__/
 *$py.class
 .pytest_cache/
 db.sqlite3
+staticfiles/
 
 # Node / Vite
 node_modules/
