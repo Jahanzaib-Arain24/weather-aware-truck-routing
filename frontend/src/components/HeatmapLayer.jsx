@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMap } from 'react-leaflet'
 import L from '../lib/leafletGlobal'
 import 'leaflet.heat'
@@ -27,9 +27,16 @@ function cancelPendingHeatFrame(layer) {
   layer._frame = null
 }
 
-export default function HeatmapLayer({ points, hourIndex, visible }) {
+export default function HeatmapLayer({ points, hourStore, visible }) {
   const map = useMap()
   const layerRef = useRef(null)
+  const [hourIndex, setHourIndex] = useState(() => hourStore?.getHour() ?? 0)
+
+  useEffect(() => {
+    if (!hourStore) return undefined
+    setHourIndex(hourStore.getHour())
+    return hourStore.subscribe(setHourIndex)
+  }, [hourStore])
 
   useEffect(() => {
     if (!map || typeof L.heatLayer !== 'function') return

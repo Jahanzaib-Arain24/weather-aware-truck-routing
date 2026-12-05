@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
 import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -6,6 +6,7 @@ import CheckpointMarker from './CheckpointMarker'
 import HeatmapLayer from './HeatmapLayer'
 import MapLegend from './MapLegend'
 import TimeSlider from './TimeSlider'
+import { getInitialHeatmapHourIndex } from '../lib/heatmapHelpers'
 import {
   getAllRoutesBounds,
   getRouteColor,
@@ -130,13 +131,45 @@ const DEST_STYLE = {
   weight: 2.5,
 }
 
-export default function MapView({ data, selectedRouteId, onSelectRoute, heatmap }) {
+function createHourStore() {
+  let hour = 0
+  const listeners = new Set()
+  return {
+    getHour: () => hour,
+    setHour: (next) => {
+      if (hour === next) return
+      hour = next
+      listeners.forEach((fn) => fn(next))
+    },
+    subscribe: (fn) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+  }
+}
+
+export default function MapView({
+  data,
+  selectedRouteId,
+  onSelectRoute,
+  heatmap,
+  departureTime,
+}) {
   const routes = data?.routes || []
-  const [hourIndex, setHourIndex] = useState(0)
+  const hourStoreRef = useRef(null)
+  if (!hourStoreRef.current) {
+    hourStoreRef.current = createHourStore()
+  }
 
   useEffect(() => {
-    setHourIndex(0)
-  }, [heatmap?.heatmapData])
+    const maxHours = Math.max(0, (heatmap?.heatmapData?.hours ?? 49) - 1)
+    const initial = getInitialHeatmapHourIndex(
+      heatmap?.heatmapData?.start_time,
+      departureTime,
+      maxHours
+    )
+    hourStoreRef.current.setHour(initial)
+  }, [heatmap?.heatmapData, departureTime])
 
   const routeMetaMap = useMemo(() => {
     const map = new Map()
@@ -199,7 +232,7 @@ export default function MapView({ data, selectedRouteId, onSelectRoute, heatmap 
 
         <HeatmapLayer
           points={heatmap?.heatmapData?.points}
-          hourIndex={hourIndex}
+          hourStore={hourStoreRef.current}
           visible={Boolean(heatmap?.visible)}
         />
 
@@ -257,8 +290,7 @@ export default function MapView({ data, selectedRouteId, onSelectRoute, heatmap 
         loading={Boolean(heatmap?.loading)}
         error={heatmap?.error}
         visible={Boolean(heatmap?.visible)}
-        hourIndex={hourIndex}
-        onHourChange={setHourIndex}
+        hourStore={hourStoreRef.current}
         onToggleVisible={heatmap?.toggleVisible}
         onRetry={heatmap?.retryHeatmap}
       />

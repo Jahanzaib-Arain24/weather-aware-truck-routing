@@ -26,7 +26,7 @@ export default function ErrorBanner({ error, onRetry }) {
         <button
           type="button"
           onClick={onRetry}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-800 font-medium hover:bg-red-100 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-800 font-medium hover:bg-red-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           Retry

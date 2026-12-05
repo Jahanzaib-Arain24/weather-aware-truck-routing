@@ -182,3 +182,18 @@ export function guardHeatLayerRedraw(layer) {
   layer._redrawGuarded = true
   return layer
 }
+
+/**
+ * Pick the initial heatmap hour index closest to `departureTimeIso` when it falls
+ * within `[0, maxHours]` hours of `startTimeIso`; otherwise fall back to `0`.
+ */
+export function getInitialHeatmapHourIndex(startTimeIso, departureTimeIso, maxHours = 48) {
+  if (!startTimeIso || !departureTimeIso) return 0
+  const startMs = Date.parse(startTimeIso)
+  const depMs = Date.parse(departureTimeIso)
+  if (Number.isNaN(startMs) || Number.isNaN(depMs)) return 0
+
+  const diffHours = Math.round((depMs - startMs) / 3_600_000)
+  if (diffHours < 0 || diffHours > maxHours) return 0
+  return diffHours
+}

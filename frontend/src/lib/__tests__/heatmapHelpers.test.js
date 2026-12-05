@@ -3,6 +3,7 @@ import {
   buildHeatmapRequestPayload,
   downsampleCoordinates,
   formatHeatmapTimestamp,
+  getInitialHeatmapHourIndex,
   guardHeatLayerRedraw,
   reduceToMaxPerCell,
   toHeatLatLngs,
@@ -143,5 +144,29 @@ describe('guardHeatLayerRedraw', () => {
     layer._map = { getSize: () => ({ x: 100, y: 100 }) }
     layer._redraw()
     expect(origSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('getInitialHeatmapHourIndex', () => {
+  it('picks the nearest hour to departure_time when within 0..48h', () => {
+    expect(
+      getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', '2026-12-05T19:35:00Z')
+    ).toBe(12)
+    expect(
+      getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', '2026-12-05T08:20:00Z')
+    ).toBe(0)
+    expect(
+      getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', '2026-12-07T08:00:00Z')
+    ).toBe(48)
+  })
+
+  it('falls back to 0 when departure_time is outside 0..48h or invalid', () => {
+    expect(
+      getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', '2026-12-05T06:00:00Z')
+    ).toBe(0)
+    expect(
+      getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', '2026-12-08T08:00:00Z')
+    ).toBe(0)
+    expect(getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', null)).toBe(0)
   })
 })

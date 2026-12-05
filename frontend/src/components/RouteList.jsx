@@ -27,8 +27,9 @@ export default function RouteList({ data, selectedRouteId, onSelectRoute }) {
         >
           <button
             type="button"
+            aria-expanded={warningsOpen}
             onClick={() => setWarningsOpen((v) => !v)}
-            className="w-full flex items-center justify-between font-semibold"
+            className="w-full flex items-center justify-between font-semibold rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
           >
             <span className="inline-flex items-center gap-1.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />

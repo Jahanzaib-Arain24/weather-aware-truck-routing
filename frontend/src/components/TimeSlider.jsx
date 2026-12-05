@@ -7,19 +7,23 @@ export default function TimeSlider({
   loading,
   error,
   visible,
-  hourIndex,
-  onHourChange,
+  hourStore,
   onToggleVisible,
   onRetry,
 }) {
-  const [sliderValue, setSliderValue] = useState(hourIndex)
+  const [sliderValue, setSliderValue] = useState(() => hourStore?.getHour() ?? 0)
   const rafRef = useRef(null)
-  const latestHourRef = useRef(hourIndex)
+  const latestHourRef = useRef(sliderValue)
 
   useEffect(() => {
-    setSliderValue(hourIndex)
-    latestHourRef.current = hourIndex
-  }, [hourIndex])
+    if (!hourStore) return undefined
+    const sync = (next) => {
+      setSliderValue(next)
+      latestHourRef.current = next
+    }
+    sync(hourStore.getHour())
+    return hourStore.subscribe(sync)
+  }, [hourStore])
 
   useEffect(() => {
     return () => {
@@ -47,7 +51,7 @@ export default function TimeSlider({
     if (rafRef.current === null) {
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null
-        onHourChange(latestHourRef.current)
+        hourStore?.setHour(latestHourRef.current)
       })
     }
   }
@@ -73,7 +77,7 @@ export default function TimeSlider({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold shrink-0 transition"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold shrink-0 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <RotateCcw className="w-3 h-3" />
               Retry
@@ -95,7 +99,7 @@ export default function TimeSlider({
                 type="button"
                 onClick={onToggleVisible}
                 aria-pressed={visible}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border shrink-0 transition ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border shrink-0 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   visible
                     ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
                     : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'

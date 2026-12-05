@@ -54,9 +54,10 @@ export default function RouteCard({ route, routeColor, fastestRoute, selected, o
             {m.unknown_miles > 0 && (
               <span
                 title={`Weather unavailable for ${m.unknown_miles} mi`}
+                aria-label={`Weather unavailable for ${m.unknown_miles} mi`}
                 className="inline-flex items-center text-amber-600"
               >
-                <AlertCircle className="w-3.5 h-3.5" />
+                <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
               </span>
             )}
           </div>

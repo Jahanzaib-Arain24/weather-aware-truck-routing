@@ -2,31 +2,33 @@
 
 import os
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    "dev-insecure-secret-key-change-in-production",
-)
-
 DEBUG = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
 
+_secret_key = os.getenv("DJANGO_SECRET_KEY", "").strip()
+if not _secret_key:
+    if not DEBUG:
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DEBUG=False.")
+    _secret_key = "dev-insecure-secret-key-change-in-production"
+SECRET_KEY = _secret_key
+
+_default_hosts = "localhost,127.0.0.1" if DEBUG else ""
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    for host in os.getenv("ALLOWED_HOSTS", _default_hosts).split(",")
     if host.strip()
 ]
 
+_default_cors = "http://localhost:5173,http://127.0.0.1:5173" if DEBUG else ""
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
-    for origin in os.getenv(
-        "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
-    ).split(",")
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", _default_cors).split(",")
     if origin.strip()
 ]
 

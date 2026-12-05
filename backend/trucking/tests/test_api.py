@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
-from django.test import Client
+from django.test import Client, override_settings
 
 from trucking.services.analyze import analyze_trip
 from trucking.services.geocoding import GeocodingError
@@ -314,3 +314,14 @@ def test_heatmap_endpoint_rejects_oversized_body_over_300kb(client: Client) -> N
     assert resp.status_code in (400, 413)
     body = resp.json()
     assert "error" in body and "detail" in body
+
+
+@override_settings(DEBUG=False)
+def test_unknown_route_returns_json_404_when_debug_false(client: Client) -> None:
+    """Unknown routes return clean JSON 404 instead of HTML when DEBUG=False."""
+    resp = client.get("/api/does-not-exist/")
+    assert resp.status_code == 404
+    assert resp["Content-Type"].startswith("application/json")
+    body = resp.json()
+    assert body["error"] == "not_found"
+    assert "detail" in body

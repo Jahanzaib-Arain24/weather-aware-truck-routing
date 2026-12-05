@@ -9,7 +9,8 @@ import { useAnalyze } from './hooks/useAnalyze'
 import { useHeatmap } from './hooks/useHeatmap'
 
 export default function App() {
-  const { data, loadLb, loading, loadingStep, slowNotice, error, analyze, retry } = useAnalyze()
+  const { data, loadLb, departureTime, loading, loadingStep, slowNotice, error, analyze, retry } =
+    useAnalyze()
   const heatmap = useHeatmap()
   const { loadHeatmap, clearHeatmap } = heatmap
   const [selectedRouteId, setSelectedRouteId] = useState(null)
@@ -86,6 +87,7 @@ export default function App() {
           selectedRouteId={selectedRouteId}
           onSelectRoute={setSelectedRouteId}
           heatmap={heatmap}
+          departureTime={departureTime}
         />
       </main>
     </div>

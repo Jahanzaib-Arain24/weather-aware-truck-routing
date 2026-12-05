@@ -51,6 +51,8 @@ export default function SearchForm({ onSubmit, loading, serverError }) {
         next.departure = 'Invalid departure date and time'
       } else if (parsed.getTime() < Date.now() - 60 * 60 * 1000) {
         next.departure = 'Departure cannot be more than 1 hour in the past'
+      } else if (parsed.getTime() > Date.now() + 7 * 24 * 60 * 60 * 1000) {
+        next.departure = 'Departure cannot be more than 7 days in the future'
       }
     }
 
@@ -134,18 +136,19 @@ export default function SearchForm({ onSubmit, loading, serverError }) {
             errors.load ? 'border-red-400' : 'border-slate-300'
           }`}
         />
-        <div className="mt-1.5 flex gap-1.5">
+        <div role="group" aria-label="Load weight presets" className="mt-1.5 flex gap-1.5">
           {LOAD_PRESETS.map((p) => {
             const active = Number(loadLb) === p.value
             return (
               <button
                 key={p.value}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   setLoadLb(String(p.value))
                   setErrors((prev) => ({ ...prev, load: undefined }))
                 }}
-                className={`flex-1 py-1 text-xs font-medium rounded-md border transition-colors ${
+                className={`flex-1 py-1 text-xs font-medium rounded-md border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   active
                     ? 'bg-blue-50 border-blue-400 text-blue-700'
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -163,13 +166,18 @@ export default function SearchForm({ onSubmit, loading, serverError }) {
         <span className="block text-xs font-medium text-slate-700 mb-1">
           Weather Sampling Interval
         </span>
-        <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
+        <div
+          role="group"
+          aria-label="Weather sampling interval"
+          className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg"
+        >
           {INTERVALS.map((mi) => (
             <button
               key={mi}
               type="button"
+              aria-pressed={intervalMiles === mi}
               onClick={() => setIntervalMiles(mi)}
-              className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+              className={`py-1.5 text-xs font-medium rounded-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 intervalMiles === mi
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -190,7 +198,7 @@ export default function SearchForm({ onSubmit, loading, serverError }) {
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors flex items-center justify-center gap-2"
+        className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
       >
         <Navigation className="w-4 h-4" />
         <span>{loading ? 'Analyzing…' : 'Find safest route'}</span>

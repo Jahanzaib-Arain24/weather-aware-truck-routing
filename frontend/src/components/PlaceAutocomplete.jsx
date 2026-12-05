@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2, MapPin } from 'lucide-react'
 import { fetchGeocode } from '../api/client'
+import { geocodeSessionCache } from '../lib/geocodeCache'
 
 export default function PlaceAutocomplete({
   label,
@@ -42,12 +43,23 @@ export default function PlaceAutocomplete({
       return
     }
 
+    const cached = geocodeSessionCache.get(trimmed)
+    if (cached !== undefined) {
+      setResults(cached)
+      setOpen(true)
+      setActiveIndex(cached.length > 0 ? 0 : -1)
+      setSearching(false)
+      setSearchError(null)
+      return
+    }
+
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       setSearching(true)
       setSearchError(null)
       try {
         const matches = await fetchGeocode(trimmed, controller.signal)
+        geocodeSessionCache.set(trimmed, matches)
         setResults(matches)
         setOpen(true)
         setActiveIndex(matches.length > 0 ? 0 : -1)

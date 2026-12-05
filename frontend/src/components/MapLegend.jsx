@@ -15,7 +15,7 @@ export default function MapLegend({ routes = [] }) {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 font-semibold text-slate-800"
+          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 font-semibold text-slate-800 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           aria-expanded={open}
         >
           <span className="inline-flex items-center gap-1.5">
