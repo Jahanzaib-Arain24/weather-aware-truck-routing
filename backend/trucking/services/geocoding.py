@@ -1,5 +1,6 @@
 """US-only geocoding service using Mapbox Geocoding v6 with Nominatim fallback."""
 
+import hashlib
 import logging
 import os
 from typing import Any
@@ -98,7 +99,8 @@ def geocode_query(
 
     token = os.getenv("MAPBOX_TOKEN", "").strip() if mapbox_token is None else mapbox_token.strip()
     provider_name = "mapbox" if token else "nominatim"
-    cache_key = f"geocode:{provider_name}:{cleaned.lower()}"
+    query_hash = hashlib.sha256(cleaned.lower().encode("utf-8")).hexdigest()[:16]
+    cache_key = f"geocode_{provider_name}_{query_hash}"
 
     cached = cache.get(cache_key)
     if cached is not None:

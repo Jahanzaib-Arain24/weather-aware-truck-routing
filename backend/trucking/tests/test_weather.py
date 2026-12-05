@@ -285,3 +285,37 @@ def test_integration_with_sampling_output() -> None:
     assert [cp["mile"] for cp in enriched] == [0.0, 25.0, 50.0]
     assert enriched[0]["weather"]["wind_mph"] == pytest.approx(18.0)
     assert enriched[2]["weather"]["wind_mph"] == pytest.approx(19.0)  # 13:00 UTC -> index 1
+
+
+@responses.activate
+def test_weather_cache_refetches_when_cached_series_too_short_for_eta() -> None:
+    """Cached 2-day series is re-fetched when a later request needs a 4-day ETA."""
+    today_midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    short_payload = _hourly_payload(start_iso=today_midnight.strftime("%Y-%m-%dT%H:%M"), hours=48, wind=12.0)
+    long_payload = _hourly_payload(start_iso=today_midnight.strftime("%Y-%m-%dT%H:%M"), hours=120, wind=20.0)
+
+    responses.add(responses.GET, OPEN_METEO_URL, json=short_payload, status=200)
+    responses.add(responses.GET, OPEN_METEO_URL, json=long_payload, status=200)
+
+    cp_day1 = [{
+        "mile": 0.0,
+        "lat": 41.88,
+        "lng": -87.63,
+        "eta": today_midnight + timedelta(hours=20),
+        "owned_miles": 10.0,
+    }]
+    res1 = attach_weather(cp_day1, forecast_days=2)
+    assert res1[0]["forecast_extrapolated"] is False
+
+    cp_day4 = [{
+        "mile": 0.0,
+        "lat": 41.88,
+        "lng": -87.63,
+        "eta": today_midnight + timedelta(hours=90),
+        "owned_miles": 10.0,
+    }]
+    res2 = attach_weather(cp_day4, forecast_days=5)
+
+    assert len(responses.calls) == 2
+    assert res2[0]["forecast_extrapolated"] is False
+    assert res2[0]["weather"]["wind_mph"] == pytest.approx(20.0 + 90)

@@ -1,7 +1,7 @@
 """Open-Meteo weather service with deduplication, batching, caching, and ETA lookup."""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 import math
 from typing import Any
@@ -73,7 +73,10 @@ def _is_valid_hourly_block(hourly: Any) -> bool:
     return True
 
 
-def _fetch_chunk(chunk: list[tuple[float, float]]) -> list[dict[str, Any] | None]:
+def _fetch_chunk(
+    chunk: list[tuple[float, float]],
+    forecast_days: int = 7,
+) -> list[dict[str, Any] | None]:
     """Fetch one batch of up to 50 coordinates from Open-Meteo with 1 retry on transient failure."""
     params = {
         "latitude": ",".join(str(lat) for lat, _ in chunk),
@@ -82,7 +85,7 @@ def _fetch_chunk(chunk: list[tuple[float, float]]) -> list[dict[str, Any] | None
         "wind_speed_unit": "mph",
         "precipitation_unit": "inch",
         "timezone": "UTC",
-        "forecast_days": 7,
+        "forecast_days": forecast_days,
     }
 
     for attempt in range(2):
@@ -133,10 +136,23 @@ def _fetch_chunk(chunk: list[tuple[float, float]]) -> list[dict[str, Any] | None
     return [None] * len(chunk)
 
 
+def _series_covers_eta(hourly: dict[str, Any], required_until: datetime | None) -> bool:
+    """Return True if cached hourly series covers required_until (within 30 min)."""
+    if required_until is None:
+        return True
+    times = hourly.get("time") or []
+    if not times:
+        return False
+    last_time = datetime.fromisoformat(times[-1]).replace(tzinfo=timezone.utc)
+    return required_until.astimezone(timezone.utc) <= last_time + timedelta(minutes=30)
+
+
 def fetch_hourly_series(
     coords: list[tuple[float, float]],
+    forecast_days: int = 7,
+    required_until_by_coord: dict[tuple[float, float], datetime] | None = None,
 ) -> dict[tuple[float, float], dict[str, Any] | None]:
-    """Fetch and cache 7-day hourly weather series for a list of (lat, lng) coordinates."""
+    """Fetch and cache hourly weather series for (lat, lng) coordinates."""
     unique_keys: list[tuple[float, float]] = list(
         dict.fromkeys(_round_coord(lat, lng) for lat, lng in coords)
     )
@@ -145,7 +161,8 @@ def fetch_hourly_series(
 
     for key in unique_keys:
         cached = cache.get(_cache_key(key[0], key[1]))
-        if cached is not None:
+        req_until = required_until_by_coord.get(key) if required_until_by_coord else None
+        if cached is not None and _series_covers_eta(cached, req_until):
             series_map[key] = cached
         else:
             missing.append(key)
@@ -155,7 +172,9 @@ def fetch_hourly_series(
 
     chunks = [missing[i : i + BATCH_SIZE] for i in range(0, len(missing), BATCH_SIZE)]
     with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(chunks))) as executor:
-        future_to_chunk = {executor.submit(_fetch_chunk, ch): ch for ch in chunks}
+        future_to_chunk = {
+            executor.submit(_fetch_chunk, ch, forecast_days): ch for ch in chunks
+        }
         for future in as_completed(future_to_chunk):
             chunk = future_to_chunk[future]
             try:
@@ -214,12 +233,26 @@ def extract_weather_at_eta(
     }
 
 
-def attach_weather(checkpoints: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def attach_weather(
+    checkpoints: list[dict[str, Any]],
+    forecast_days: int = 7,
+) -> list[dict[str, Any]]:
     """Attach ETA-matched weather data to each sampled checkpoint."""
     if not checkpoints:
         return []
 
-    series_map = fetch_hourly_series([(cp["lat"], cp["lng"]) for cp in checkpoints])
+    required_until: dict[tuple[float, float], datetime] = {}
+    for cp in checkpoints:
+        key = _round_coord(cp["lat"], cp["lng"])
+        eta = cp["eta"]
+        if key not in required_until or eta > required_until[key]:
+            required_until[key] = eta
+
+    series_map = fetch_hourly_series(
+        [(cp["lat"], cp["lng"]) for cp in checkpoints],
+        forecast_days=forecast_days,
+        required_until_by_coord=required_until,
+    )
     enriched: list[dict[str, Any]] = []
 
     for cp in checkpoints:
