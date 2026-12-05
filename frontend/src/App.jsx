@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Truck } from 'lucide-react'
+import { pingHealth } from './api/client'
 import SearchForm from './components/SearchForm'
 import RouteList from './components/RouteList'
 import Skeletons from './components/Skeletons'
@@ -7,6 +8,9 @@ import ErrorBanner from './components/ErrorBanner'
 import MapView from './components/MapView'
 import { useAnalyze } from './hooks/useAnalyze'
 import { useHeatmap } from './hooks/useHeatmap'
+import { startWarmup, WARMUP_MESSAGE } from './lib/warmup'
+
+let warmupStarted = false
 
 export default function App() {
   const { data, loadLb, departureTime, loading, loadingStep, slowNotice, error, analyze, retry } =
@@ -14,6 +18,13 @@ export default function App() {
   const heatmap = useHeatmap()
   const { loadHeatmap, clearHeatmap } = heatmap
   const [selectedRouteId, setSelectedRouteId] = useState(null)
+  const [warmingUp, setWarmingUp] = useState(false)
+
+  useEffect(() => {
+    if (warmupStarted) return
+    warmupStarted = true
+    startWarmup({ ping: pingHealth, onSlowChange: setWarmingUp })
+  }, [])
 
   const handleAnalyze = useCallback(
     (payload) => {
@@ -54,6 +65,15 @@ export default function App() {
             <p className="text-xs text-slate-500">Safest US truck route by ETA weather</p>
           </div>
         </header>
+
+        {warmingUp && (
+          <div
+            role="status"
+            className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-snug"
+          >
+            {WARMUP_MESSAGE}
+          </div>
+        )}
 
         <SearchForm onSubmit={handleAnalyze} loading={loading} serverError={error} />
 

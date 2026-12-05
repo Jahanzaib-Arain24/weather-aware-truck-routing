@@ -98,6 +98,10 @@ async function postJson(
   }
 }
 
+export async function pingHealth(signal) {
+  await fetch(`${BASE_URL}/api/health/`, { signal })
+}
+
 export async function postAnalyze(payload, externalSignal) {
   return postJson('/api/analyze/', payload, 'Route analysis failed', externalSignal)
 }

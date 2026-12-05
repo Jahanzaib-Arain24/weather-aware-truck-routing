@@ -246,6 +246,7 @@ npm run build
 - **Device Timezone:** Departure time uses the browser's device timezone rather than the origin city's local timezone.
 - **Forecast Resolution & Free-Tier Limits:** Open-Meteo provides ~10 km grid resolution and is subject to public API rate limits; free Open-Meteo endpoints can rate-limit shared hosting IPs (e.g. Render), so an optional Cloudflare Worker proxy (`infra/cloudflare-worker/`) is provided.
 - **Render Free Tier Sleep:** Free Render web services spin down after inactivity, causing a cold-start delay on the first request.
+- Free hosting sleeps when idle; the app sends a warm-up request on load.
 
 ### Future Improvements
 - Integrate a dedicated commercial truck routing profile (height/weight/hazmat constraints).
@@ -258,6 +259,14 @@ npm run build
 ## Deployment
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for step-by-step Render (backend) and Netlify (frontend) deployment instructions and the live verification checklist.
+
+---
+
+## Data sources and attribution
+
+- **Weather data:** [Open-Meteo](https://open-meteo.com/) (hourly forecast API)
+- **Map tiles:** [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
+- **Routing and geocoding:** [Mapbox](https://www.mapbox.com/) (Directions v5 and Geocoding v6, with OSRM/Nominatim fallbacks)
 
 ---
 
