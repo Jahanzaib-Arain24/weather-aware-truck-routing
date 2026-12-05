@@ -4,7 +4,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 import logging
 import math
+import os
+import time
 from typing import Any
+from urllib.parse import urlparse
 
 from django.core.cache import cache
 import requests
@@ -73,11 +76,43 @@ def _is_valid_hourly_block(hourly: Any) -> bool:
     return True
 
 
+def _get_open_meteo_url() -> str:
+    """Return configured weather provider endpoint URL (defaults to Open-Meteo)."""
+    return os.getenv("OPEN_METEO_BASE_URL", OPEN_METEO_URL).strip() or OPEN_METEO_URL
+
+
+def _get_proxy_headers() -> dict[str, str]:
+    """Return optional X-Proxy-Key header when OPEN_METEO_PROXY_KEY is configured."""
+    proxy_key = os.getenv("OPEN_METEO_PROXY_KEY", "").strip()
+    return {"X-Proxy-Key": proxy_key} if proxy_key else {}
+
+
+def _host_name(url: str) -> str:
+    """Extract only the host name from a URL for safe logging without query strings."""
+    return urlparse(url).netloc or "weather-provider"
+
+
+def _parse_short_retry_after(header_val: str | None) -> float | None:
+    """Return numeric Retry-After seconds only when between 1 and 3 seconds inclusive."""
+    if not header_val:
+        return None
+    try:
+        seconds = float(header_val.strip())
+    except ValueError:
+        return None
+    if 1.0 <= seconds <= 3.0:
+        return seconds
+    return None
+
+
 def _fetch_chunk(
     chunk: list[tuple[float, float]],
     forecast_days: int = 7,
-) -> list[dict[str, Any] | None]:
-    """Fetch one batch of up to 50 coordinates from Open-Meteo with 1 retry on transient failure."""
+) -> tuple[list[dict[str, Any] | None], str | None]:
+    """Fetch one batch of up to 50 coordinates from weather provider with bounded retry."""
+    url = _get_open_meteo_url()
+    host = _host_name(url)
+    headers = _get_proxy_headers()
     params = {
         "latitude": ",".join(str(lat) for lat, _ in chunk),
         "longitude": ",".join(str(lng) for _, lng in chunk),
@@ -90,32 +125,70 @@ def _fetch_chunk(
 
     for attempt in range(2):
         try:
-            resp = requests.get(OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+            resp = requests.get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
         except (requests.Timeout, requests.RequestException) as exc:
             if attempt == 0:
-                logger.warning("Open-Meteo request failed (%s); retrying once", type(exc).__name__)
+                logger.warning(
+                    "Weather provider (%s) request failed (%s); retrying once",
+                    host,
+                    type(exc).__name__,
+                )
                 continue
-            logger.error("Open-Meteo batch failed after retry (%s)", type(exc).__name__)
-            return [None] * len(chunk)
+            logger.error(
+                "Weather provider (%s) batch failed after retry (%s)",
+                host,
+                type(exc).__name__,
+            )
+            return [None] * len(chunk), "Weather provider unreachable"
 
         if resp.status_code == 429:
             retry_after = resp.headers.get("Retry-After")
+            short_delay = _parse_short_retry_after(retry_after)
+            if attempt == 0 and short_delay is not None:
+                logger.warning(
+                    "Weather provider (%s) returned HTTP 429 (Retry-After=%s); retrying once",
+                    host,
+                    retry_after,
+                )
+                time.sleep(short_delay)
+                continue
             if retry_after:
-                logger.warning("Open-Meteo rate limit (HTTP 429, Retry-After=%s)", retry_after)
+                logger.warning(
+                    "Weather provider (%s) returned HTTP 429 (Retry-After=%s)",
+                    host,
+                    retry_after,
+                )
             else:
-                logger.warning("Open-Meteo rate limit (HTTP 429)")
-            return [None] * len(chunk)
+                logger.warning("Weather provider (%s) returned HTTP 429", host)
+            return [None] * len(chunk), "Weather provider returned HTTP 429 (rate limited)"
 
         if resp.status_code >= 500:
             if attempt == 0:
-                logger.warning("Open-Meteo HTTP %s; retrying once", resp.status_code)
+                logger.warning(
+                    "Weather provider (%s) returned HTTP %s; retrying once",
+                    host,
+                    resp.status_code,
+                )
                 continue
-            logger.error("Open-Meteo HTTP %s after retry", resp.status_code)
-            return [None] * len(chunk)
+            logger.error(
+                "Weather provider (%s) returned HTTP %s after retry",
+                host,
+                resp.status_code,
+            )
+            return [None] * len(chunk), f"Weather provider returned HTTP {resp.status_code}"
 
         if resp.status_code >= 400:
-            logger.warning("Open-Meteo rejected batch with HTTP %s", resp.status_code)
-            return [None] * len(chunk)
+            logger.warning(
+                "Weather provider (%s) rejected batch with HTTP %s",
+                host,
+                resp.status_code,
+            )
+            return [None] * len(chunk), f"Weather provider returned HTTP {resp.status_code}"
 
         data = resp.json()
         if len(chunk) == 1 and isinstance(data, dict):
@@ -123,17 +196,21 @@ def _fetch_chunk(
         elif isinstance(data, list) and len(data) == len(chunk):
             items = data
         else:
-            logger.warning("Unexpected Open-Meteo response shape for batch of %d", len(chunk))
-            return [None] * len(chunk)
+            logger.warning(
+                "Unexpected response shape from weather provider (%s) for batch of %d",
+                host,
+                len(chunk),
+            )
+            return [None] * len(chunk), "Weather provider returned unexpected response"
 
         # Map strictly by request order (never trust Open-Meteo's grid-snapped lat/lng).
         results: list[dict[str, Any] | None] = []
         for item in items:
             hourly = item.get("hourly") if isinstance(item, dict) else None
             results.append(hourly if _is_valid_hourly_block(hourly) else None)
-        return results
+        return results, None
 
-    return [None] * len(chunk)
+    return [None] * len(chunk), "Weather provider unreachable"
 
 
 def _series_covers_eta(hourly: dict[str, Any], required_until: datetime | None) -> bool:
@@ -151,6 +228,7 @@ def fetch_hourly_series(
     coords: list[tuple[float, float]],
     forecast_days: int = 7,
     required_until_by_coord: dict[tuple[float, float], datetime] | None = None,
+    errors_out: dict[tuple[float, float], str] | None = None,
 ) -> dict[tuple[float, float], dict[str, Any] | None]:
     """Fetch and cache hourly weather series for (lat, lng) coordinates."""
     unique_keys: list[tuple[float, float]] = list(
@@ -178,10 +256,15 @@ def fetch_hourly_series(
         for future in as_completed(future_to_chunk):
             chunk = future_to_chunk[future]
             try:
-                chunk_results = future.result()
+                chunk_results, err_reason = future.result()
             except Exception as exc:
                 logger.error("Unexpected weather batch error: %s", type(exc).__name__)
                 chunk_results = [None] * len(chunk)
+                err_reason = "Weather provider unreachable"
+
+            if err_reason and errors_out is not None:
+                for key in chunk:
+                    errors_out[key] = err_reason
 
             for key, hourly in zip(chunk, chunk_results):
                 series_map[key] = hourly
@@ -191,14 +274,17 @@ def fetch_hourly_series(
     return series_map
 
 
-def _unavailable_weather() -> dict[str, Any]:
+def _unavailable_weather(error_reason: str | None = None) -> dict[str, Any]:
     """Return standard unavailable weather payload."""
-    return {
+    payload: dict[str, Any] = {
         "weather": None,
         "forecast_time": None,
         "forecast_extrapolated": False,
         "weather_unavailable": True,
     }
+    if error_reason:
+        payload["weather_error"] = error_reason
+    return payload
 
 
 def extract_weather_at_eta(
@@ -248,16 +334,20 @@ def attach_weather(
         if key not in required_until or eta > required_until[key]:
             required_until[key] = eta
 
+    errors_by_coord: dict[tuple[float, float], str] = {}
     series_map = fetch_hourly_series(
         [(cp["lat"], cp["lng"]) for cp in checkpoints],
         forecast_days=forecast_days,
         required_until_by_coord=required_until,
+        errors_out=errors_by_coord,
     )
     enriched: list[dict[str, Any]] = []
 
     for cp in checkpoints:
         key = _round_coord(cp["lat"], cp["lng"])
         weather_info = extract_weather_at_eta(series_map.get(key), cp["eta"])
+        if weather_info["weather_unavailable"] and key in errors_by_coord:
+            weather_info["weather_error"] = errors_by_coord[key]
         enriched.append({**cp, **weather_info})
 
     return enriched

@@ -319,3 +319,102 @@ def test_weather_cache_refetches_when_cached_series_too_short_for_eta() -> None:
     assert len(responses.calls) == 2
     assert res2[0]["forecast_extrapolated"] is False
     assert res2[0]["weather"]["wind_mph"] == pytest.approx(20.0 + 90)
+
+
+@responses.activate
+def test_custom_base_url_and_proxy_key_header_without_logging_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """OPEN_METEO_BASE_URL and OPEN_METEO_PROXY_KEY route requests with X-Proxy-Key and never log secrets."""
+    proxy_url = "https://weather-proxy.example.workers.dev/v1/forecast"
+    secret_key = "super-secret-proxy-token-123"
+    monkeypatch.setenv("OPEN_METEO_BASE_URL", proxy_url)
+    monkeypatch.setenv("OPEN_METEO_PROXY_KEY", secret_key)
+
+    responses.add(responses.GET, proxy_url, status=500)
+    responses.add(responses.GET, proxy_url, status=500)
+
+    checkpoints = [
+        {
+            "mile": 0.0,
+            "lat": 41.88,
+            "lng": -87.63,
+            "eta": datetime(2026, 12, 6, 14, 0, tzinfo=timezone.utc),
+            "owned_miles": 10.0,
+        }
+    ]
+    with caplog.at_level(logging.WARNING):
+        result = attach_weather(checkpoints)
+
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.headers.get("X-Proxy-Key") == secret_key
+    assert result[0]["weather_unavailable"] is True
+    assert result[0].get("weather_error") == "Weather provider returned HTTP 500"
+    assert "weather-proxy.example.workers.dev" in caplog.text
+    assert secret_key not in caplog.text
+    assert "latitude=" not in caplog.text
+
+
+@responses.activate
+def test_429_retries_once_only_when_retry_after_between_1_and_3_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HTTP 429 retries once if Retry-After is 1-3s, and does not retry for large Retry-After."""
+    sleep_calls: list[float] = []
+    monkeypatch.setattr("trucking.services.weather.time.sleep", lambda s: sleep_calls.append(s))
+
+    # Case 1: Retry-After=2 -> retries once and succeeds
+    responses.add(responses.GET, OPEN_METEO_URL, status=429, headers={"Retry-After": "2"})
+    responses.add(
+        responses.GET,
+        OPEN_METEO_URL,
+        json=_hourly_payload(start_iso="2026-12-06T12:00", hours=4, wind=15.0),
+        status=200,
+    )
+    cp = [{
+        "mile": 0.0,
+        "lat": 41.88,
+        "lng": -87.63,
+        "eta": datetime(2026, 12, 6, 13, 0, tzinfo=timezone.utc),
+        "owned_miles": 10.0,
+    }]
+    res1 = attach_weather(cp)
+    assert len(responses.calls) == 2
+    assert sleep_calls == [2.0]
+    assert res1[0]["weather_unavailable"] is False
+
+    # Case 2: Retry-After=11000 -> no retry, warning recorded
+    cache.clear()
+    responses.reset()
+    sleep_calls.clear()
+    responses.add(responses.GET, OPEN_METEO_URL, status=429, headers={"Retry-After": "11000"})
+    res2 = attach_weather(cp)
+    assert len(responses.calls) == 1
+    assert sleep_calls == []
+    assert res2[0]["weather_unavailable"] is True
+    assert res2[0].get("weather_error") == "Weather provider returned HTTP 429 (rate limited)"
+
+
+@responses.activate
+def test_unreachable_weather_provider_adds_warning_and_logs_host_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Connection errors log host without query string and add unreachable warning."""
+    responses.add(responses.GET, OPEN_METEO_URL, body=requests.ConnectionError("dns fail"))
+    responses.add(responses.GET, OPEN_METEO_URL, body=requests.ConnectionError("dns fail"))
+
+    cp = [{
+        "mile": 0.0,
+        "lat": 41.88,
+        "lng": -87.63,
+        "eta": datetime(2026, 12, 6, 13, 0, tzinfo=timezone.utc),
+        "owned_miles": 10.0,
+    }]
+    with caplog.at_level(logging.WARNING):
+        res = attach_weather(cp)
+
+    assert res[0]["weather_unavailable"] is True
+    assert res[0].get("weather_error") == "Weather provider unreachable"
+    assert "api.open-meteo.com" in caplog.text
+    assert "latitude=" not in caplog.text

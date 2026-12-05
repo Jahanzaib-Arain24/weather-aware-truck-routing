@@ -36,6 +36,15 @@ This guide covers deploying the Django backend to **Render** and the React/Vite 
 
 ---
 
+## 1b. Weather Proxy (Recommended on Render)
+
+Open-Meteo's free API can return `HTTP 429` on shared Render egress IPs. If that happens, deploy the included Cloudflare Worker in [`infra/cloudflare-worker/`](../infra/cloudflare-worker/README.md) and set these optional Render environment variables:
+
+- `OPEN_METEO_BASE_URL`: `https://<your-worker>.workers.dev/v1/forecast`
+- `OPEN_METEO_PROXY_KEY`: `<your-worker-proxy-key>`
+
+---
+
 ## 2. Deploy Frontend on Netlify
 
 1. In the Netlify dashboard, click **Add new site** → **Import an existing project** and connect your GitHub repository.

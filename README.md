@@ -243,7 +243,7 @@ npm run build
 - **Parallel Quota Trade-Off:** Because Wave 1 via-candidate requests launch in parallel with the primary request to keep latency low, those via-calls are still issued even when the primary request already returns 3 routes.
 - **Strict Lexicographical Ranking:** A small difference in `avg_risk` can outweigh a large travel-time difference (e.g., 2+ hours) when `no_travel_miles`, `severe_miles`, and `high_miles` are tied.
 - **Device Timezone:** Departure time uses the browser's device timezone rather than the origin city's local timezone.
-- **Forecast Resolution & Free-Tier Limits:** Open-Meteo provides ~10 km grid resolution and is subject to public API rate limits.
+- **Forecast Resolution & Free-Tier Limits:** Open-Meteo provides ~10 km grid resolution and is subject to public API rate limits; free Open-Meteo endpoints can rate-limit shared hosting IPs (e.g. Render), so an optional Cloudflare Worker proxy (`infra/cloudflare-worker/`) is provided.
 - **Render Free Tier Sleep:** Free Render web services spin down after inactivity, causing a cold-start delay on the first request.
 
 ### Future Improvements

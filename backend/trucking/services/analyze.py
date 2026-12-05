@@ -62,6 +62,7 @@ def analyze_trip(
     t3 = time.perf_counter()
     unavailable_count = 0
     extrapolated_count = 0
+    weather_warnings: list[str] = []
     evaluated_routes: list[dict[str, Any]] = []
 
     for route, (start_idx, end_idx) in zip(raw_routes, slices):
@@ -73,6 +74,9 @@ def analyze_trip(
                 extrapolated_count += 1
             if cp["weather_unavailable"] or cp["weather"] is None:
                 unavailable_count += 1
+                err_msg = cp.get("weather_error")
+                if err_msg and err_msg not in weather_warnings:
+                    weather_warnings.append(err_msg)
                 risk_obj = {
                     "level": None,
                     "score": None,
@@ -133,6 +137,9 @@ def analyze_trip(
     classify_ms = (time.perf_counter() - t3) * 1000.0
 
     if unavailable_count > 0:
+        for w_msg in weather_warnings:
+            if w_msg not in warnings:
+                warnings.append(w_msg)
         warnings.append(
             f"Weather data was unavailable for {unavailable_count} checkpoint(s); "
             "those segments are marked unknown and excluded from average risk."
