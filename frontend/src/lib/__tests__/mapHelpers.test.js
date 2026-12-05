@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatRouteTooltip,
   getAllRoutesBounds,
   getCheckpointMarkerStyle,
+  getDimmedCheckpointMarkerStyle,
   getRouteColor,
   MAP_PANES,
   sortRoutesForDrawing,
+  thinCheckpoints,
   toLatLngPositions,
 } from '../mapHelpers'
 import { RISK_LEVELS } from '../riskColors'
@@ -80,5 +83,40 @@ describe('mapHelpers', () => {
     expect(MAP_PANES.routesSelected.zIndex).toBeLessThan(MAP_PANES.checkpoints.zIndex)
     expect(MAP_PANES.checkpoints.zIndex).toBeGreaterThan(MAP_PANES.hitLines.zIndex)
     expect(MAP_PANES.checkpoints.zIndex).toBeLessThan(MAP_PANES.endpoints.zIndex)
+  })
+
+  it('thins checkpoints to maxCount while always keeping first and last', () => {
+    const small = [{ mile: 0 }, { mile: 10 }, { mile: 20 }]
+    expect(thinCheckpoints(small, 60)).toEqual(small)
+    expect(thinCheckpoints([], 60)).toEqual([])
+
+    const large = Array.from({ length: 150 }, (_, i) => ({ mile: i * 10 }))
+    const thinned = thinCheckpoints(large, 60)
+    expect(thinned).toHaveLength(60)
+    expect(thinned[0]).toEqual({ mile: 0 })
+    expect(thinned[thinned.length - 1]).toEqual({ mile: 1490 })
+  })
+
+  it('returns smaller dimmed marker style with 0.6 opacity and risk color', () => {
+    const highDimmed = getDimmedCheckpointMarkerStyle('high')
+    expect(highDimmed.radius).toBe(3)
+    expect(highDimmed.fillOpacity).toBe(0.6)
+    expect(highDimmed.opacity).toBe(0.6)
+    expect(highDimmed.fillColor).toBe(RISK_LEVELS.high.hex)
+
+    const unknownDimmed = getDimmedCheckpointMarkerStyle(null)
+    expect(unknownDimmed.radius).toBe(3)
+    expect(unknownDimmed.dashArray).toBeTruthy()
+  })
+
+  it('formats route hover tooltip with rank, summary, distance, duration, and worst level', () => {
+    const route = {
+      rank: 2,
+      summary: 'I 80 W / I 80 W, I 76 W',
+      distance_mi: 1005.4,
+      duration_min: 912,
+      metrics: { worst_level: 'high' },
+    }
+    expect(formatRouteTooltip(route)).toBe('#2 via I 80 W, I 76 W · 1,005.4 mi · 15h 12m · High')
   })
 })

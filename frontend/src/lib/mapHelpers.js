@@ -1,4 +1,5 @@
 import { getRiskMeta } from './riskColors'
+import { formatDuration, formatMiles, formatRouteSummary } from './format'
 
 export const ROUTE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#db2777']
 
@@ -151,4 +152,52 @@ export function getCheckpointMarkerStyle(level) {
     weight: 2,
     dashArray: '3 2',
   }
+}
+
+/**
+ * Return smaller, semi-transparent CircleMarker style for non-selected route checkpoints.
+ */
+export function getDimmedCheckpointMarkerStyle(level) {
+  const key = level || 'unknown'
+  const meta = getRiskMeta(key)
+  return {
+    radius: 3,
+    fillColor: meta.hex,
+    fillOpacity: 0.6,
+    opacity: 0.6,
+    color: key === 'unknown' ? '#0f172a' : '#ffffff',
+    weight: 1,
+    dashArray: key === 'unknown' ? '2 2' : undefined,
+  }
+}
+
+/**
+ * Thin checkpoints to at most maxCount using evenly spaced indices, always keeping first and last.
+ */
+export function thinCheckpoints(checkpoints, maxCount = 60) {
+  if (!Array.isArray(checkpoints) || checkpoints.length === 0) return []
+  if (maxCount <= 0) return []
+  if (checkpoints.length <= maxCount) return checkpoints
+  if (maxCount === 1) return [checkpoints[0]]
+
+  const lastIdx = checkpoints.length - 1
+  const result = []
+  for (let i = 0; i < maxCount; i += 1) {
+    const idx = Math.round((i * lastIdx) / (maxCount - 1))
+    result.push(checkpoints[idx])
+  }
+  return result
+}
+
+/**
+ * Format sticky hover tooltip text for a route line: "#N via ... · X mi · Yh Zm · worst level".
+ */
+export function formatRouteTooltip(route) {
+  if (!route) return ''
+  const rank = route.rank ?? '?'
+  const summary = formatRouteSummary(route.summary) || route.summary || 'Route'
+  const miles = formatMiles(route.distance_mi)
+  const duration = formatDuration(route.duration_min)
+  const worstLabel = getRiskMeta(route.metrics?.worst_level).label
+  return `#${rank} via ${summary} · ${miles} · ${duration} · ${worstLabel}`
 }

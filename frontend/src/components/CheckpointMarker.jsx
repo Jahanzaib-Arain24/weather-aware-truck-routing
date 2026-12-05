@@ -2,17 +2,20 @@ import { memo, useMemo } from 'react'
 import L from 'leaflet'
 import { CircleMarker, Popup } from 'react-leaflet'
 import { formatLocalDateTime, getDeviceTimezoneName } from '../lib/format'
-import { getCheckpointMarkerStyle, MAP_PANES } from '../lib/mapHelpers'
+import { getCheckpointMarkerStyle, getDimmedCheckpointMarkerStyle, MAP_PANES } from '../lib/mapHelpers'
 import { getRiskMeta } from '../lib/riskColors'
 
-const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
+const CheckpointMarker = memo(function CheckpointMarker({ checkpoint, dimmed = false }) {
   const level = checkpoint.risk?.level ?? null
   const reason = checkpoint.risk?.reason
   const isUnknown = level === null || checkpoint.weather_unavailable
   const meta = getRiskMeta(level)
 
   const center = useMemo(() => [checkpoint.lat, checkpoint.lng], [checkpoint.lat, checkpoint.lng])
-  const { radius, ...pathOptions } = useMemo(() => getCheckpointMarkerStyle(level), [level])
+  const { radius, ...pathOptions } = useMemo(
+    () => (dimmed ? getDimmedCheckpointMarkerStyle(level) : getCheckpointMarkerStyle(level)),
+    [dimmed, level]
+  )
   const tzName = useMemo(() => getDeviceTimezoneName(), [])
   const eventHandlers = useMemo(
     () => ({

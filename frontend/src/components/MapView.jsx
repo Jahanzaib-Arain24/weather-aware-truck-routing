@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
-import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import CheckpointMarker from './CheckpointMarker'
 import HeatmapLayer from './HeatmapLayer'
@@ -8,10 +8,12 @@ import MapLegend from './MapLegend'
 import TimeSlider from './TimeSlider'
 import { getInitialHeatmapHourIndex } from '../lib/heatmapHelpers'
 import {
+  formatRouteTooltip,
   getAllRoutesBounds,
   getRouteColor,
   MAP_PANES,
   sortRoutesForDrawing,
+  thinCheckpoints,
   toLatLngPositions,
 } from '../lib/mapHelpers'
 
@@ -57,6 +59,7 @@ const RouteLayer = memo(function RouteLayer({
   color,
   isSelected,
   isRecommended,
+  tooltipText,
   onSelect,
 }) {
   const pane = isSelected
@@ -112,7 +115,13 @@ const RouteLayer = memo(function RouteLayer({
         pane={MAP_PANES.hitLines.name}
         bubblingMouseEvents={false}
         eventHandlers={eventHandlers}
-      />
+      >
+        {tooltipText && (
+          <Tooltip sticky interactive={false}>
+            <span className="text-xs font-medium text-slate-800">{tooltipText}</span>
+          </Tooltip>
+        )}
+      </Polyline>
     </>
   )
 })
@@ -202,14 +211,30 @@ export default function MapView({
     }
   }, [selectedRoute, routeMetaMap])
 
-  const checkpoints = selectedRoute?.checkpoints || []
+  const checkpointGroups = useMemo(() => {
+    const activeId = selectedRoute?.id
+    const nonSelected = []
+    for (const route of orderedRoutes) {
+      if (route.id === activeId) continue
+      const thinned = thinCheckpoints(route.checkpoints, 60)
+      for (const cp of thinned) {
+        nonSelected.push({ routeId: route.id, checkpoint: cp, dimmed: true })
+      }
+    }
+    const selected = (selectedRoute?.checkpoints || []).map((cp) => ({
+      routeId: activeId,
+      checkpoint: cp,
+      dimmed: false,
+    }))
+    return [...nonSelected, ...selected]
+  }, [orderedRoutes, selectedRoute])
 
   return (
     <div className="relative w-full h-full">
       <MapContainer center={US_CENTER} zoom={US_ZOOM} className="w-full h-full z-0">
         <TileLayer
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>'
           keepBuffer={4}
           errorTileUrl={TRANSPARENT_TILE_URL}
         />
@@ -247,13 +272,18 @@ export default function MapView({
               color={meta.color}
               isSelected={route.id === selectedRouteId}
               isRecommended={Boolean(route.recommended)}
+              tooltipText={formatRouteTooltip(route)}
               onSelect={onSelectRoute}
             />
           )
         })}
 
-        {checkpoints.map((cp) => (
-          <CheckpointMarker key={`${selectedRoute.id}-${cp.mile}`} checkpoint={cp} />
+        {checkpointGroups.map(({ routeId, checkpoint, dimmed }) => (
+          <CheckpointMarker
+            key={`${routeId}-${dimmed ? 'dim' : 'sel'}-${checkpoint.mile}`}
+            checkpoint={checkpoint}
+            dimmed={dimmed}
+          />
         ))}
 
         {endpoints && (
