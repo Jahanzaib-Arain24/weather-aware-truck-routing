@@ -2,8 +2,9 @@
 
 A weather-aware route planning web application for US commercial trucking. Given an origin, destination, departure time, truck load weight, and checkpoint interval, the system evaluates up to three candidate routes using ETA-matched hourly weather forecasts, applies load-sensitive wind and precipitation risk rules, recommends the safest route, and visualizes a 48-hour corridor weather risk heatmap on an interactive map.
 
-- **Live App:** `TODO: add after deployment`
-- **Walkthrough Video (Loom):** `TODO: add after deployment`
+- **Live App:** https://weather-aware-truck-routing-app.netlify.app/
+- **Backend API:** https://weather-aware-truck-api.onrender.com (Health: `/api/health/`)
+- **Walkthrough Video (Loom):** `TODO: add Loom link`
 
 ![Recommended route and 48h heatmap](docs/screenshot-results.jpg)
 
