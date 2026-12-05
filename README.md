@@ -5,7 +5,15 @@ A weather-aware route planning web application for US commercial trucking. Given
 - **Live App:** `TODO: add after deployment`
 - **Walkthrough Video (Loom):** `TODO: add after deployment`
 
-![Results and heatmap](docs/screenshot.png)
+![Recommended route and 48h heatmap](docs/screenshot-results.jpg)
+
+---
+
+## Screenshots
+
+- **Recommended Route & 48h Heatmap:** [docs/screenshot-results.jpg](docs/screenshot-results.jpg)
+- **Alternative Route #2 Through Weather Hotspot:** ![Alternative route #2 with checkpoints and heatmap hotspot](docs/screenshot-route2.jpg)
+- **Ranked Route Cards (#1–#3 Comparison):** ![Ranked route cards comparison and route #3](docs/screenshot-cards.jpg)
 
 ---
 
