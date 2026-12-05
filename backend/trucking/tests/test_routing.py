@@ -1,5 +1,6 @@
 """Unit tests for routing providers using mocked HTTP responses."""
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 
 import pytest
@@ -7,6 +8,7 @@ import requests
 import responses
 from django.core.cache import cache
 
+import trucking.services.routing as routing_mod
 from trucking.services.routing import (
     MAPBOX_DIRECTIONS_URL,
     OSRM_DIRECTIONS_URL,
@@ -24,6 +26,29 @@ DEST = {"lat": 39.7392, "lng": -104.9903}
 def clear_cache() -> None:
     """Ensure LocMemCache is clean before each test."""
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def track_routing_executors(monkeypatch: pytest.MonkeyPatch):
+    """Track ThreadPoolExecutors created in routing.py and join them on teardown."""
+    executors: list[ThreadPoolExecutor] = []
+    real_executor = ThreadPoolExecutor
+
+    def _tracked_executor(*args, **kwargs) -> ThreadPoolExecutor:
+        ex = real_executor(*args, **kwargs)
+        executors.append(ex)
+        return ex
+
+    monkeypatch.setattr(routing_mod, "ThreadPoolExecutor", _tracked_executor)
+    yield executors
+    for ex in executors:
+        ex.shutdown(wait=True)
+
+
+def _drain_executors(executors: list[ThreadPoolExecutor]) -> None:
+    """Wait for all tracked routing executors to finish in-flight threads."""
+    for ex in executors:
+        ex.shutdown(wait=True)
 
 
 def _mapbox_route(
@@ -141,7 +166,7 @@ def test_missing_annotations_falls_back_proportionally() -> None:
 
 
 @responses.activate
-def test_routing_cache_hit_avoids_second_http_call() -> None:
+def test_routing_cache_hit_avoids_second_http_call(track_routing_executors: list[ThreadPoolExecutor]) -> None:
     """Second request for same rounded coordinates uses cache and makes no HTTP call."""
     responses.add(
         responses.GET,
@@ -158,13 +183,16 @@ def test_routing_cache_hit_avoids_second_http_call() -> None:
     )
 
     first = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
+    _drain_executors(track_routing_executors)
+    calls_after_first = len(responses.calls)
+
     second = get_routes_with_provider(
         {"lat": 41.87814, "lng": -87.62984},
         {"lat": 39.73924, "lng": -104.99034},
         mapbox_token="pk.test-token",
     )
 
-    assert len(responses.calls) == 1
+    assert len(responses.calls) == calls_after_first
     assert first["routes"] == second["routes"]
 
 
@@ -289,8 +317,8 @@ def _long_route(
 
 
 @responses.activate
-def test_provider_three_routes_makes_no_extra_via_calls() -> None:
-    """When provider already returns 3 routes, no via-point calls are made."""
+def test_provider_three_routes_makes_no_extra_via_calls(track_routing_executors: list[ThreadPoolExecutor]) -> None:
+    """When provider already returns 3 routes, Wave 1 via routes are not used and wasted_via_calls is 3."""
     responses.add(
         responses.GET,
         f"{MAPBOX_DIRECTIONS_URL}/-87.6298,41.8781;-104.9903,39.7392",
@@ -306,10 +334,11 @@ def test_provider_three_routes_makes_no_extra_via_calls() -> None:
     )
 
     result = get_routes_with_provider(ORIGIN, DEST, mapbox_token="pk.test-token")
-    assert len(responses.calls) == 1
+    _drain_executors(track_routing_executors)
     assert len(result["routes"]) == 3
     assert result["routes_returned"] == 3
     assert all(r["source"] == "provider_alternative" for r in result["routes"])
+    assert result["wasted_via_calls"] == 3
 
 
 @responses.activate
