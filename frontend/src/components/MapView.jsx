@@ -1,9 +1,11 @@
-import { memo, useEffect, useMemo } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import L from 'leaflet'
 import { CircleMarker, MapContainer, Pane, Polyline, Popup, TileLayer, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import CheckpointMarker from './CheckpointMarker'
+import HeatmapLayer from './HeatmapLayer'
 import MapLegend from './MapLegend'
+import TimeSlider from './TimeSlider'
 import {
   getAllRoutesBounds,
   getRouteColor,
@@ -128,8 +130,13 @@ const DEST_STYLE = {
   weight: 2.5,
 }
 
-export default function MapView({ data, selectedRouteId, onSelectRoute }) {
+export default function MapView({ data, selectedRouteId, onSelectRoute, heatmap }) {
   const routes = data?.routes || []
+  const [hourIndex, setHourIndex] = useState(0)
+
+  useEffect(() => {
+    setHourIndex(0)
+  }, [heatmap?.heatmapData])
 
   const routeMetaMap = useMemo(() => {
     const map = new Map()
@@ -190,6 +197,12 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
         <MapFitBounds data={data} />
         <MapResizeObserver />
 
+        <HeatmapLayer
+          points={heatmap?.heatmapData?.points}
+          hourIndex={hourIndex}
+          visible={Boolean(heatmap?.visible)}
+        />
+
         {orderedRoutes.map((route) => {
           const meta = routeMetaMap.get(route.id)
           if (!meta) return null
@@ -239,6 +252,16 @@ export default function MapView({ data, selectedRouteId, onSelectRoute }) {
       </MapContainer>
 
       <MapLegend routes={routes} />
+      <TimeSlider
+        heatmapData={heatmap?.heatmapData}
+        loading={Boolean(heatmap?.loading)}
+        error={heatmap?.error}
+        visible={Boolean(heatmap?.visible)}
+        hourIndex={hourIndex}
+        onHourChange={setHourIndex}
+        onToggleVisible={heatmap?.toggleVisible}
+        onRetry={heatmap?.retryHeatmap}
+      />
     </div>
   )
 }

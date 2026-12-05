@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Truck } from 'lucide-react'
 import SearchForm from './components/SearchForm'
 import RouteList from './components/RouteList'
@@ -6,16 +6,38 @@ import Skeletons from './components/Skeletons'
 import ErrorBanner from './components/ErrorBanner'
 import MapView from './components/MapView'
 import { useAnalyze } from './hooks/useAnalyze'
+import { useHeatmap } from './hooks/useHeatmap'
 
 export default function App() {
-  const { data, loading, loadingStep, slowNotice, error, analyze, retry } = useAnalyze()
+  const { data, loadLb, loading, loadingStep, slowNotice, error, analyze, retry } = useAnalyze()
+  const heatmap = useHeatmap()
+  const { loadHeatmap, clearHeatmap } = heatmap
   const [selectedRouteId, setSelectedRouteId] = useState(null)
+
+  const handleAnalyze = useCallback(
+    (payload) => {
+      clearHeatmap()
+      return analyze(payload)
+    },
+    [analyze, clearHeatmap]
+  )
+
+  const handleRetry = useCallback(() => {
+    clearHeatmap()
+    return retry()
+  }, [clearHeatmap, retry])
 
   useEffect(() => {
     if (data?.recommended_route_id) {
       setSelectedRouteId(data.recommended_route_id)
     }
   }, [data])
+
+  useEffect(() => {
+    if (data?.routes?.length && loadLb !== null) {
+      loadHeatmap(data.routes, loadLb)
+    }
+  }, [data, loadLb, loadHeatmap])
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">
@@ -32,12 +54,12 @@ export default function App() {
           </div>
         </header>
 
-        <SearchForm onSubmit={analyze} loading={loading} serverError={error} />
+        <SearchForm onSubmit={handleAnalyze} loading={loading} serverError={error} />
 
         <section aria-label="Route results" className="space-y-3">
           {loading && <Skeletons step={loadingStep} slowNotice={slowNotice} />}
 
-          {!loading && error && <ErrorBanner error={error} onRetry={retry} />}
+          {!loading && error && <ErrorBanner error={error} onRetry={handleRetry} />}
 
           {!loading && !error && data && (
             <RouteList
@@ -63,6 +85,7 @@ export default function App() {
           data={data}
           selectedRouteId={selectedRouteId}
           onSelectRoute={setSelectedRouteId}
+          heatmap={heatmap}
         />
       </main>
     </div>

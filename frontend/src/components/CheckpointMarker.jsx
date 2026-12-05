@@ -33,8 +33,8 @@ const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
       bubblingMouseEvents={false}
       eventHandlers={eventHandlers}
     >
-      <Popup maxWidth={260} className="checkpoint-popup">
-        <div className="text-xs text-slate-800 space-y-1.5 max-w-[236px] break-words whitespace-normal">
+      <Popup minWidth={230} maxWidth={270} className="checkpoint-popup">
+        <div className="text-xs text-slate-800 space-y-1.5 min-w-[230px] max-w-[250px] break-words whitespace-normal">
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-slate-900">Mile {Math.round(checkpoint.mile)}</span>
             <span
@@ -44,7 +44,7 @@ const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
             </span>
           </div>
 
-          <p className="text-[11px] text-slate-600">
+          <p className="text-[11px] text-slate-600 leading-tight line-clamp-2">
             ETA: {formatLocalDateTime(checkpoint.eta)} ({tzName})
           </p>
 
@@ -52,10 +52,10 @@ const CheckpointMarker = memo(function CheckpointMarker({ checkpoint }) {
             <p className="text-[11px] font-medium text-slate-700">Weather unavailable</p>
           ) : (
             <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] pt-1 border-t border-slate-100">
-              <span>Wind: {w.wind_mph ?? '—'} mph</span>
-              <span>Gust: {w.gust_mph ?? '—'} mph</span>
-              <span>Rain: {w.rain_in_hr ?? '—'} in/hr</span>
-              <span>Snow: {w.snow_in_hr ?? '—'} in/hr</span>
+              <span className="whitespace-nowrap">Wind: {w.wind_mph ?? '—'} mph</span>
+              <span className="whitespace-nowrap">Gust: {w.gust_mph ?? '—'} mph</span>
+              <span className="whitespace-nowrap">Rain: {w.rain_in_hr ?? '—'} in/hr</span>
+              <span className="whitespace-nowrap">Snow: {w.snow_in_hr ?? '—'} in/hr</span>
             </div>
           )}
 

@@ -43,7 +43,13 @@ export async function fetchGeocode(query, externalSignal) {
   return body.results || []
 }
 
-export async function postAnalyze(payload, externalSignal) {
+async function postJson(
+  path,
+  payload,
+  defaultErrorMessage,
+  externalSignal,
+  { networkErrorMessage = 'Cannot connect to the backend server. Please check that it is running.' } = {}
+) {
   const controller = new AbortController()
   let timedOut = false
 
@@ -59,7 +65,7 @@ export async function postAnalyze(payload, externalSignal) {
   }, ANALYZE_TIMEOUT_MS)
 
   try {
-    const resp = await fetch(`${BASE_URL}/api/analyze/`, {
+    const resp = await fetch(`${BASE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -68,7 +74,8 @@ export async function postAnalyze(payload, externalSignal) {
     const body = await resp.json().catch(() => ({}))
     if (!resp.ok) {
       const detailText = formatDetail(body.detail)
-      throw new ApiError(detailText || 'Route analysis failed.', {
+      const fallbackMsg = `${defaultErrorMessage} (HTTP ${resp.status})`
+      throw new ApiError(detailText || fallbackMsg, {
         status: resp.status,
         code: body.error || (resp.status === 400 ? 'validation_error' : 'upstream_error'),
         detail: detailText,
@@ -84,12 +91,19 @@ export async function postAnalyze(payload, externalSignal) {
     }
     if (err.name === 'AbortError') throw err
     if (err instanceof ApiError) throw err
-    throw new ApiError(
-      'Cannot connect to the backend server. Please check that it is running.',
-      { status: 0, code: 'network_error' }
-    )
+    throw new ApiError(networkErrorMessage, { status: 0, code: 'network_error' })
   } finally {
     clearTimeout(timerId)
     if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
   }
+}
+
+export async function postAnalyze(payload, externalSignal) {
+  return postJson('/api/analyze/', payload, 'Route analysis failed', externalSignal)
+}
+
+export async function postHeatmap(payload, externalSignal) {
+  return postJson('/api/heatmap/', payload, 'Weather heatmap failed to load', externalSignal, {
+    networkErrorMessage: 'Weather heatmap failed to load (network error)',
+  })
 }

@@ -3,6 +3,7 @@ import { ApiError, postAnalyze } from '../api/client'
 
 export function useAnalyze() {
   const [data, setData] = useState(null)
+  const [loadLb, setLoadLb] = useState(null)
   const [loading, setLoading] = useState(false)
   const [loadingStep, setLoadingStep] = useState('')
   const [slowNotice, setSlowNotice] = useState(false)
@@ -40,6 +41,7 @@ export function useAnalyze() {
     try {
       const result = await postAnalyze(payload, controller.signal)
       if (!controller.signal.aborted) {
+        setLoadLb(payload.load_lb)
         setData(result)
       }
       return result
@@ -84,5 +86,5 @@ export function useAnalyze() {
     }
   }, [])
 
-  return { data, loading, loadingStep, slowNotice, error, analyze, retry }
+  return { data, loadLb, loading, loadingStep, slowNotice, error, analyze, retry }
 }

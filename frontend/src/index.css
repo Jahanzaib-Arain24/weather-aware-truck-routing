@@ -5,3 +5,7 @@
 .leaflet-interactive {
   cursor: pointer;
 }
+
+.leaflet-heatmap-layer {
+  pointer-events: none;
+}

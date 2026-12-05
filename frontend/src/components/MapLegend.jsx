@@ -66,6 +66,10 @@ export default function MapLegend({ routes = [] }) {
                 })}
               </div>
             </div>
+
+            <p className="text-[10px] text-slate-500 pt-1 border-t border-slate-100 leading-snug">
+              Heatmap highlights elevated risk; clear areas are low risk
+            </p>
           </div>
         )}
       </div>
