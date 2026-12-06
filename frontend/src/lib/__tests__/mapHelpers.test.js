@@ -119,4 +119,18 @@ describe('mapHelpers', () => {
     }
     expect(formatRouteTooltip(route)).toBe('#2 via I 80 W, I 76 W · 1,005.4 mi · 15h 12m · High')
   })
+
+  it('does not duplicate "via" when route summary already starts with "via"', () => {
+    const route = {
+      rank: 3,
+      summary: 'via I 55 South, I 70 W',
+      distance_mi: 980,
+      duration_min: 890,
+      metrics: { worst_level: 'moderate' },
+    }
+    expect(formatRouteTooltip(route)).toBe('#3 via I 55 South, I 70 W · 980 mi · 14h 50m · Moderate')
+    expect(formatRouteTooltip({ ...route, summary: 'Via I 55 South' })).toBe(
+      '#3 Via I 55 South · 980 mi · 14h 50m · Moderate'
+    )
+  })
 })

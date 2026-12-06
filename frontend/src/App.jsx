@@ -53,7 +53,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">
-      <aside className="order-2 lg:order-1 w-full lg:w-[380px] lg:h-screen lg:overflow-y-auto shrink-0 bg-white border-t lg:border-t-0 lg:border-r border-slate-200 p-5 space-y-6">
+      <aside className="order-2 lg:order-1 w-full lg:w-[380px] lg:h-screen lg:overflow-y-auto shrink-0 bg-white border-t lg:border-t-0 lg:border-r border-slate-200 p-5 pb-16 space-y-6">
         <header className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
             <Truck className="w-5 h-5" />

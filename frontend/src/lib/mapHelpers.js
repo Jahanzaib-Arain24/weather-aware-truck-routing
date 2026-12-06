@@ -195,9 +195,10 @@ export function thinCheckpoints(checkpoints, maxCount = 60) {
 export function formatRouteTooltip(route) {
   if (!route) return ''
   const rank = route.rank ?? '?'
-  const summary = formatRouteSummary(route.summary) || route.summary || 'Route'
+  const summary = (formatRouteSummary(route.summary) || route.summary || 'Route').trim()
+  const viaSummary = /^via\b/i.test(summary) ? summary : `via ${summary}`
   const miles = formatMiles(route.distance_mi)
   const duration = formatDuration(route.duration_min)
   const worstLabel = getRiskMeta(route.metrics?.worst_level).label
-  return `#${rank} via ${summary} · ${miles} · ${duration} · ${worstLabel}`
+  return `#${rank} ${viaSummary} · ${miles} · ${duration} · ${worstLabel}`
 }

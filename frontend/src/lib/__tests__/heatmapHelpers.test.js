@@ -169,4 +169,13 @@ describe('getInitialHeatmapHourIndex', () => {
     ).toBe(0)
     expect(getInitialHeatmapHourIndex('2026-12-05T08:00:00Z', null)).toBe(0)
   })
+
+  it('maps 2026-12-07 08:00 Asia/Karachi (+05:00) against 2026-12-06T13:00:00+00:00 to index 14 and clamps out-of-range to 0', () => {
+    const startTime = '2026-12-06T13:00:00+00:00'
+    expect(getInitialHeatmapHourIndex(startTime, '2026-12-07T08:00:00+05:00')).toBe(14)
+    // Before start_time -> falls back to 0
+    expect(getInitialHeatmapHourIndex(startTime, '2026-12-06T12:00:00+00:00')).toBe(0)
+    // Beyond 48h window -> falls back to 0
+    expect(getInitialHeatmapHourIndex(startTime, '2026-12-08T14:00:00+00:00')).toBe(0)
+  })
 })

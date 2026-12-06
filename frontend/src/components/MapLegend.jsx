@@ -10,7 +10,7 @@ export default function MapLegend({ routes = [] }) {
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="leaflet-bottom leaflet-left pointer-events-auto m-3">
+    <div className="leaflet-bottom leaflet-left pointer-events-auto mx-3 mt-3 mb-8 sm:mb-3">
       <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-md text-[11px] text-slate-700 max-w-[230px]">
         <button
           type="button"

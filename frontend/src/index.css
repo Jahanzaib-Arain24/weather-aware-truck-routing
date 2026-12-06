@@ -6,6 +6,25 @@
   cursor: pointer;
 }
 
+.leaflet-container .leaflet-interactive:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.leaflet-container .leaflet-interactive:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 .leaflet-heatmap-layer {
   pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  .leaflet-container .leaflet-control-attribution {
+    font-size: 9.5px;
+    line-height: 1.25;
+    padding: 2px 6px;
+    max-width: 100%;
+    white-space: normal;
+  }
 }
