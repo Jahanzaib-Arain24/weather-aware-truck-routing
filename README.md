@@ -232,6 +232,37 @@ npm run build
 - **Backend (`pytest -q`):** **127 tests passing** across 10 test files (`test_risk.py`, `test_sampling.py`, `test_geo.py`, `test_routing.py`, `test_geocoding.py`, `test_weather.py`, `test_recommend.py`, `test_heatmap.py`, `test_api.py`, `test_health.py`). External HTTP calls are mocked deterministically with `responses`.
 - **Frontend (`npm run test`):** **35 Vitest tests passing** across 7 test files (`riskColors.test.js`, `geocodeCache.test.js`, `client.test.js`, `mapHelpers.test.js`, `heatmapController.test.js`, `format.test.js`, `heatmapHelpers.test.js`).
 
+### Manual QA log
+
+Environment: The author tested the production deploy (Netlify + Render) on a Windows laptop in Chrome, Chrome DevTools device emulation (iPhone 12 Pro, 390x844), and a real Android phone (Dec 2026).
+
+| ID | Area | Scenario | Expected | Result |
+|---|---|---|---|---|
+| QA-01 | Core flow | Chicago to Denver, 42,000 lb, 25 mi interval | 3 routes, Recommended badge, explanation, weather for every checkpoint (no "Unknown") | Pass |
+| QA-02 | Second trip | Saint Paul to Tulsa | 3 routes with weather | Pass |
+| QA-03 | Map | Checkpoints of all routes, route hover tooltip, checkpoint popup | Selected route full-size, others dimmed; popup shows ETA, wind, rain, snow, and reason | Pass |
+| QA-04 | Selection sync | Click a route line or a route card | Selects the same route | Pass |
+| QA-05 | Heatmap | Move 0–48 h slider | Moves without any new network request; default position is the departure hour | Pass |
+| QA-06 | Validation | Same origin and destination, place not picked from the list, past departure, departure more than 7 days ahead, load 90,000 lb | Clear inline errors | Pass |
+| QA-07 | Performance | 10 mi interval, pan/zoom/slider | 51.6 fps (Chrome Frame Rendering Stats, 390x844 emulation) | Pass |
+| QA-08 | Accessibility | Tab navigation and slider arrow keys | Tab shows a focus ring on controls, slider works with arrow keys | Pass |
+| QA-09 | Responsive | 390x844 emulation and a real Android phone | Form, cards, map, slider, legend, and attribution all visible | Pass |
+| QA-10 | Console | Check browser console during usage | No errors except the known third-party `leaflet.heat` `willReadFrequently` warning | Pass |
+| QA-11 | Cold start | Free Render instance idle for 20+ min | First health request took 36.16 s, warm-up banner appeared after ~4 s and cleared when the server woke, then analyze took 4.45 s and heatmap 1.32 s | Pass |
+
+### Defects found and fixed during QA
+
+| # | Defect | Root cause | Fix |
+|---|---|---|---|
+| 1 | Only 2 routes returned by Mapbox for some trips | Provider returns fewer alternatives than requested | Extra routes generated via waypoints with distance, overlap, and backtracking filters |
+| 2 | Flaky routing tests | Worker threads leaking into later mocked tests after early exit | Executors tracked and joined in a fixture; assertions aligned with the parallel design |
+| 3 | Map lines and checkpoints were not clickable | Separate canvas per pane captured mouse events | SVG renderer and explicit pane z-order |
+| 4 | Heatmap showed red for Moderate risk | `leaflet.heat` sums intensities of nearby points | One max-intensity point per grid cell before drawing |
+| 5 | Console error `Cannot read properties of null (reading 'getSize')` | `leaflet.heat` redraw firing after the layer was removed | Guarded redraw and cleanup |
+| 6 | Heatmap returned 404 on a local run | Backend ran with a stale process and `--noreload` so the new endpoint was not loaded | Restart; documented in README |
+| 7 | Production weather missing (all checkpoints "Unknown") | Open-Meteo returned HTTP 429 for the shared Render IP | Optional Cloudflare Worker proxy with a shared key and edge cache, plus explicit warnings; the app correctly marked weather as unknown instead of silently showing Low |
+| 8 | Mobile polish: duplicate "via" in the route tooltip, a black focus rectangle after clicking a route, and legend overlapping the map attribution on phones | Tooltip formatting, focus outline on click, and mobile legend layout | Fixed in tooltip formatting, `focus-visible` CSS, and mobile layout |
+
 ---
 
 ## Known Limitations & Future Improvements
@@ -245,6 +276,7 @@ npm run build
 - **Forecast Resolution & Free-Tier Limits:** Open-Meteo provides ~10 km grid resolution and is subject to public API rate limits; free Open-Meteo endpoints can rate-limit shared hosting IPs (e.g. Render), so an optional Cloudflare Worker proxy (`infra/cloudflare-worker/`) is provided.
 - **Render Free Tier Sleep:** Free Render web services spin down after inactivity, causing a cold-start delay on the first request.
 - Free hosting sleeps when idle; the app sends a warm-up request on load.
+- **Browser Coverage:** Manual QA covered Chrome (desktop, device emulation, and one Android phone); Safari and Firefox were not tested.
 
 ### Future Improvements
 - Integrate a dedicated commercial truck routing profile (height/weight/hazmat constraints).
