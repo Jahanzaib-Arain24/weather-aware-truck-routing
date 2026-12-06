@@ -36,8 +36,6 @@ The backend is a stateless Django 5 + Django REST Framework API with pure, frame
 
 ```text
 ├── README.md
-├── HANDOFF.md
-├── SPOTTER_BUILD_GUIDE.md
 ├── docs/
 │   └── DEPLOYMENT.md                 # Render + Netlify deployment steps & checklist
 ├── backend/

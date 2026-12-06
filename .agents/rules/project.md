@@ -2,7 +2,7 @@
 trigger: always_on
 ---
 
-- Follow SPOTTER_BUILD_GUIDE.md exactly. Never invent thresholds, features or endpoints.
+- Follow the project spec strictly. Never invent thresholds, features or endpoints.
 - Work in small phases. After each phase: run tests, summarise changes, STOP for approval.
 - Keep business logic in pure functions under backend/trucking/services. Views stay thin.
 - Write unit tests BEFORE implementing risk.py, sampling.py and recommend.py.
