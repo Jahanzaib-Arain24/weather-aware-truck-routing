@@ -57,7 +57,7 @@ export default function TimeSlider({
   }
 
   return (
-    <div className="absolute bottom-[72px] sm:bottom-3 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md pointer-events-auto">
+    <div className="absolute bottom-11 sm:bottom-3 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md pointer-events-auto">
       <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-lg px-3.5 py-2.5 text-xs text-slate-800">
         {loading && (
           <div className="flex items-center justify-center gap-2 py-0.5 text-slate-600 font-medium">

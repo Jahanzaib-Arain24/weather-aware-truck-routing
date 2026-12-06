@@ -10,12 +10,12 @@ export default function MapLegend({ routes = [] }) {
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="leaflet-bottom leaflet-left pointer-events-auto mx-3 mt-3 mb-8 sm:mb-3">
-      <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-md text-[11px] text-slate-700 max-w-[230px]">
+    <div className="absolute top-3 right-3 sm:top-auto sm:right-auto sm:bottom-3 sm:left-3 z-[1000] pointer-events-auto max-w-[calc(100%-16px)] sm:max-w-[230px] max-h-[60%] sm:max-h-none flex flex-col">
+      <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-md text-[11px] text-slate-700 max-w-[230px] flex flex-col min-h-0">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 font-semibold text-slate-800 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="shrink-0 w-full px-3 py-1.5 flex items-center justify-between gap-2 font-semibold text-slate-800 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           aria-expanded={open}
         >
           <span className="inline-flex items-center gap-1.5">
@@ -26,7 +26,7 @@ export default function MapLegend({ routes = [] }) {
         </button>
 
         {open && (
-          <div className="px-3 pb-2.5 pt-1 border-t border-slate-100 space-y-2">
+          <div className="px-3 pb-2.5 pt-1 border-t border-slate-100 space-y-2 overflow-y-auto">
             {routes.length > 0 && (
               <div className="space-y-1">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
