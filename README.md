@@ -2,23 +2,27 @@
 
 # Spotter Weather-Aware Truck Routing
 
-**ETA-matched weather risk analysis, load-sensitive route recommendation, and 48-hour corridor heatmap for US commercial trucking.**
+<p><i>"ETA-matched weather risk analysis, load-sensitive route recommendation, and 48-hour corridor heatmap for US commercial trucking."</i></p>
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Netlify-00C7B7?style=for-the-badge&logo=netlify&logoColor=white)](https://weather-aware-truck-routing-app.netlify.app/)
 [![CI](https://github.com/Jahanzaib-Arain24/weather-aware-truck-routing/actions/workflows/ci.yml/badge.svg)](https://github.com/Jahanzaib-Arain24/weather-aware-truck-routing/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
-![Django](https://img.shields.io/badge/Django-5-092E20?style=flat-square&logo=django&logoColor=white)
-![DRF](https://img.shields.io/badge/DRF-API-A30000?style=flat-square&logo=django&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
-![Vite](https://img.shields.io/badge/Vite-5-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
-![Leaflet](https://img.shields.io/badge/Leaflet-Map-199900?style=flat-square&logo=leaflet&logoColor=white)
-![Mapbox](https://img.shields.io/badge/Mapbox-Directions_%26_Geocoding-000000?style=flat-square&logo=mapbox&logoColor=white)
-![Open-Meteo](https://img.shields.io/badge/Open--Meteo-Forecast_API-FF6B00?style=flat-square)
-
 </div>
+
+---
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/Django-5-092E20?style=flat-square&logo=django&logoColor=white" alt="Django 5" />
+  <img src="https://img.shields.io/badge/DRF-API-A30000?style=flat-square&logo=django&logoColor=white" alt="DRF API" />
+  <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" />
+  <img src="https://img.shields.io/badge/Vite-5-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 5" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 3" />
+  <img src="https://img.shields.io/badge/Leaflet-Map-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet" />
+  <img src="https://img.shields.io/badge/Mapbox-Directions_%26_Geocoding-000000?style=flat-square&logo=mapbox&logoColor=white" alt="Mapbox" />
+  <img src="https://img.shields.io/badge/Open--Meteo-Forecast_API-FF6B00?style=flat-square" alt="Open-Meteo" />
+</p>
 
 > Given a US origin, destination, departure time, truck load weight, and checkpoint interval, the application evaluates up to three candidate routes using hourly weather forecasts matched to each checkpoint's estimated arrival time (ETA), applies load-aware wind and precipitation rules, recommends the safest route, and overlays a stateless 48-hour corridor weather risk heatmap on an interactive map.
 
@@ -214,30 +218,27 @@ Route B is recommended because `0` High miles beats `25` High miles, even though
 
 <table>
   <tr>
-    <td width="50%">
+    <td width="50%" align="center">
+      <b>Recommended Route & 48h Heatmap</b><br/>
       <a href="docs/screenshot-results.jpg">
-        <img src="docs/screenshot-results.jpg" alt="Recommended route and 48h heatmap" />
+        <img src="docs/screenshot-results.jpg" width="100%" alt="Recommended route and 48h heatmap" />
       </a>
-      <br />
-      <sub><b>Recommended Route & 48h Heatmap</b> — Selected route with risk checkpoints and corridor heatmap overlay.</sub>
     </td>
-    <td width="50%">
+    <td width="50%" align="center">
+      <b>Alternative Route #2 Through Weather Hotspot</b><br/>
       <a href="docs/screenshot-route2.jpg">
-        <img src="docs/screenshot-route2.jpg" alt="Alternative route #2 through weather hotspot" />
+        <img src="docs/screenshot-route2.jpg" width="100%" alt="Alternative route #2 through weather hotspot" />
       </a>
-      <br />
-      <sub><b>Alternative Route #2</b> — Inspecting an alternative corridor passing through a weather hotspot.</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%">
+    <td width="50%" align="center">
+      <b>Ranked Route Cards (#1–#3 Comparison)</b><br/>
       <a href="docs/screenshot-cards.jpg">
-        <img src="docs/screenshot-cards.jpg" alt="Ranked route cards comparison" />
+        <img src="docs/screenshot-cards.jpg" width="100%" alt="Ranked route cards comparison" />
       </a>
-      <br />
-      <sub><b>Ranked Route Cards (#1–#3)</b> — Side-by-side comparison of risk miles, average score, and travel duration.</sub>
     </td>
-    <td width="50%"></td>
+    <td width="50%" align="center"></td>
   </tr>
 </table>
 
@@ -245,12 +246,14 @@ Route B is recommended because `0` High miles beats `25` High miles, even though
 
 ## 📱 Device & Browser Coverage
 
-Manual QA was performed against the deployed production build (Netlify + Render) on:
-- **Chrome (Windows desktop)**
-- **Chrome DevTools device emulation** (iPhone 12 Pro, `390×844`)
-- **One real Android phone**
+Manual QA was performed against the deployed production build (Netlify + Render):
 
-**Untested:** Safari and Firefox have not been tested.
+| Category | Environment / Viewport | Notes | Status |
+|---|---|---|---|
+| **Desktop Browser** | Chrome (Windows) | Core flow, map interaction, tooltips, popups, validation, and cold start | Verified |
+| **Mobile Emulation** | Chrome DevTools (iPhone 12 Pro, `390×844`) | Responsive layout, legend positioning, and `51.6 fps` frame stats at `10 mi` interval | Verified |
+| **Physical Mobile** | Android phone (Chrome) | Real-device layout, route cards, map, slider, legend, and attribution visibility | Verified |
+| **Other Browsers** | Safari, Firefox | Not included in manual QA runs | Untested |
 
 ---
 
@@ -307,47 +310,48 @@ Environment: Production deploy (Netlify + Render) tested on Windows Chrome deskt
 ## 📁 Directory Structure
 
 ```text
+weather-aware-truck-routing/
 ├── .github/workflows/
-│   └── ci.yml                        # GitHub Actions CI (backend pytest + frontend Vitest/build)
-├── .gitattributes
-├── CONTRIBUTING.md
-├── LICENSE
-├── PROJECT_OVERVIEW.md               # In-depth architecture and algorithm blueprint
-├── README.md
+│   └── ci.yml                              # GitHub Actions CI (backend pytest + frontend Vitest/build)
+├── .gitattributes                          # Line-ending normalization and binary asset rules
+├── CONTRIBUTING.md                         # Development setup, test commands, and commit conventions
+├── LICENSE                                 # MIT License
+├── PROJECT_OVERVIEW.md                     # In-depth architecture and algorithm blueprint
+├── README.md                               # Project documentation and QA log
 ├── backend/
-│   ├── .env.example
-│   ├── manage.py
-│   ├── pytest.ini
-│   ├── render.yaml                   # Render web service blueprint
-│   ├── requirements.txt
-│   ├── config/                       # Django settings, root URLs, WSGI
+│   ├── .env.example                        # Backend environment variable template
+│   ├── manage.py                           # Django CLI entry point
+│   ├── pytest.ini                          # Pytest configuration
+│   ├── render.yaml                         # Render web service blueprint
+│   ├── requirements.txt                    # Python dependencies
+│   ├── config/                             # Django settings, root URLs, WSGI
 │   └── trucking/
-│       ├── api/                      # Thin views, serializers, exception handler, URLs
-│       ├── management/commands/      # Live API smoke checks (check_routes, check_weather, ...)
-│       ├── services/                 # Pure business logic (risk, geo, sampling, routing, ...)
-│       └── tests/                    # 130 pytest tests across 10 test files
+│       ├── api/                            # Thin views, serializers, exception handler, URLs
+│       ├── management/commands/            # Live API smoke checks (check_routes, check_weather, ...)
+│       ├── services/                       # Pure business logic (risk, geo, sampling, routing, ...)
+│       └── tests/                          # 130 pytest tests across 10 test files
 ├── docs/
-│   ├── DEPLOYMENT.md                 # Render + Netlify deployment steps & checklist
-│   ├── screenshot-cards.jpg
-│   ├── screenshot-results.jpg
-│   └── screenshot-route2.jpg
+│   ├── DEPLOYMENT.md                       # Render + Netlify deployment steps & checklist
+│   ├── screenshot-cards.jpg                # Ranked route cards screenshot
+│   ├── screenshot-results.jpg              # Recommended route and 48h heatmap screenshot
+│   └── screenshot-route2.jpg               # Alternative route #2 screenshot
 ├── frontend/
-│   ├── .env.example
-│   ├── index.html
-│   ├── netlify.toml                  # Netlify build & SPA redirect config
-│   ├── package.json
-│   ├── postcss.config.js
-│   ├── tailwind.config.js
-│   ├── vite.config.js
-│   ├── public/favicon.svg
+│   ├── .env.example                        # Frontend environment variable template
+│   ├── index.html                          # Vite HTML entry point
+│   ├── netlify.toml                        # Netlify build & SPA redirect config
+│   ├── package.json                        # Frontend dependencies and scripts
+│   ├── postcss.config.js                   # PostCSS configuration
+│   ├── tailwind.config.js                  # Tailwind CSS configuration
+│   ├── vite.config.js                      # Vite bundler and Vitest configuration
+│   ├── public/favicon.svg                  # Application favicon
 │   └── src/
-│       ├── api/                      # fetch client (60 s timeout) + sample-response.json
-│       ├── components/               # SearchForm, RouteList, RouteCard, MapView, HeatmapLayer, ...
-│       ├── hooks/                    # useAnalyze, useHeatmap
-│       └── lib/                      # riskColors, format, mapHelpers, heatmapHelpers, __tests__/
+│       ├── api/                            # Fetch client (60 s timeout) + sample-response.json
+│       ├── components/                     # SearchForm, RouteList, RouteCard, MapView, HeatmapLayer, ...
+│       ├── hooks/                          # useAnalyze, useHeatmap
+│       └── lib/                            # riskColors, format, mapHelpers, heatmapHelpers, __tests__/
 └── infra/cloudflare-worker/
-    ├── README.md
-    └── worker.js                     # Optional Open-Meteo proxy with X-Proxy-Key & edge cache
+    ├── README.md                           # Cloudflare Worker proxy setup notes
+    └── worker.js                           # Optional Open-Meteo proxy with X-Proxy-Key & edge cache
 ```
 
 ---
