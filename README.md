@@ -238,7 +238,12 @@ Route B is recommended because `0` High miles beats `25` High miles, even though
         <img src="docs/screenshot-cards.jpg" width="100%" alt="Ranked route cards comparison" />
       </a>
     </td>
-    <td width="50%" align="center"></td>
+    <td width="50%" align="center">
+      <b>Route Tooltip & Heatmap Timeline</b><br/>
+      <a href="docs/screenshot-tooltip.jpg">
+        <img src="docs/screenshot-tooltip.jpg" width="100%" alt="Route tooltip and heatmap timeline" />
+      </a>
+    </td>
   </tr>
 </table>
 
@@ -334,7 +339,8 @@ weather-aware-truck-routing/
 │   ├── DEPLOYMENT.md                       # Render + Netlify deployment steps & checklist
 │   ├── screenshot-cards.jpg                # Ranked route cards screenshot
 │   ├── screenshot-results.jpg              # Recommended route and 48h heatmap screenshot
-│   └── screenshot-route2.jpg               # Alternative route #2 screenshot
+│   ├── screenshot-route2.jpg               # Alternative route #2 screenshot
+│   └── screenshot-tooltip.jpg              # Route tooltip and heatmap timeline screenshot
 ├── frontend/
 │   ├── .env.example                        # Frontend environment variable template
 │   ├── index.html                          # Vite HTML entry point
