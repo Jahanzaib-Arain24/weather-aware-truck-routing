@@ -58,7 +58,7 @@ The backend is a stateless Django 5 + Django REST Framework API with pure, frame
 │       │   ├── recommend.py          # Mile-weighted metrics, ranking, explanation
 │       │   ├── heatmap.py            # Corridor grid sampling + 49-hour risk matrix
 │       │   └── analyze.py            # End-to-end analysis pipeline
-│       └── tests/                    # 127 pytest tests across 10 test files
+│       └── tests/                    # 130 pytest tests across 10 test files
 └── frontend/
     ├── package.json
     ├── netlify.toml                  # Netlify build & SPA redirect config
@@ -195,6 +195,9 @@ Environment variables (`backend/.env`):
 - `DEBUG` — `True` for local dev, `False` in production
 - `ALLOWED_HOSTS` — comma-separated hostnames (e.g. `localhost,127.0.0.1`)
 - `CORS_ALLOWED_ORIGINS` — comma-separated frontend origins (e.g. `http://localhost:5173`)
+- `OPEN_METEO_BASE_URL` *(optional)* — custom Open-Meteo endpoint URL
+- `OPEN_METEO_PROXY_KEY` *(optional)* — shared key for the Open-Meteo proxy
+  Used to route weather requests through a proxy, e.g. the Cloudflare Worker in infra/cloudflare-worker, when the shared hosting IP is rate limited by Open-Meteo.
 
 Run the dev server (run without `--noreload` so route/code changes reload cleanly):
 
@@ -229,8 +232,8 @@ npm run build
 
 ## Testing Summary
 
-- **Backend (`pytest -q`):** **127 tests passing** across 10 test files (`test_risk.py`, `test_sampling.py`, `test_geo.py`, `test_routing.py`, `test_geocoding.py`, `test_weather.py`, `test_recommend.py`, `test_heatmap.py`, `test_api.py`, `test_health.py`). External HTTP calls are mocked deterministically with `responses`.
-- **Frontend (`npm run test`):** **35 Vitest tests passing** across 7 test files (`riskColors.test.js`, `geocodeCache.test.js`, `client.test.js`, `mapHelpers.test.js`, `heatmapController.test.js`, `format.test.js`, `heatmapHelpers.test.js`).
+- **Backend (`pytest -q`):** **130 tests passing** across 10 test files (`test_risk.py`, `test_sampling.py`, `test_geo.py`, `test_routing.py`, `test_geocoding.py`, `test_weather.py`, `test_recommend.py`, `test_heatmap.py`, `test_api.py`, `test_health.py`). External HTTP calls are mocked deterministically with `responses`.
+- **Frontend (`npm run test`):** **43 Vitest tests passing** across 8 test files (`riskColors.test.js`, `geocodeCache.test.js`, `client.test.js`, `mapHelpers.test.js`, `heatmapController.test.js`, `format.test.js`, `heatmapHelpers.test.js`, `warmup.test.js`).
 
 ### Manual QA log
 
