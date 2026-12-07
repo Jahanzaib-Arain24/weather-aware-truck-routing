@@ -5,6 +5,7 @@
 <p><i>"ETA-matched weather risk analysis, load-sensitive route recommendation, and 48-hour corridor heatmap for US commercial trucking."</i></p>
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Netlify-00C7B7?style=for-the-badge&logo=netlify&logoColor=white)](https://weather-aware-truck-routing-app.netlify.app/)
+[![Walkthrough](https://img.shields.io/badge/Walkthrough-Loom-625DF5?style=for-the-badge&logo=loom&logoColor=white)](https://www.loom.com/share/c3b4cac126ba418a9e0092805c3a9fdb)
 [![CI](https://github.com/Jahanzaib-Arain24/weather-aware-truck-routing/actions/workflows/ci.yml/badge.svg)](https://github.com/Jahanzaib-Arain24/weather-aware-truck-routing/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 
@@ -35,7 +36,10 @@
 | **Live Web App (Netlify)** | https://weather-aware-truck-routing-app.netlify.app/ |
 | **API Health Endpoint (Render)** | https://weather-aware-truck-api.onrender.com/api/health/ |
 | **GitHub Repository** | https://github.com/Jahanzaib-Arain24/weather-aware-truck-routing |
-| **Walkthrough Video (Loom)** | `TODO: add Loom link` |
+| **Walkthrough, Part 1 (live demo, ~4.5 min)** | https://www.loom.com/share/c3b4cac126ba418a9e0092805c3a9fdb |
+| **Walkthrough, Part 2 (code walkthrough, ~4.5 min)** | https://www.loom.com/share/1ea3cbf15e854f8fbc3fd6b898e949e3 |
+
+> **Note:** Loom's free plan limits a recording to 5 minutes, so the walkthrough is split into two parts.
 
 ---
 
